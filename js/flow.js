@@ -569,7 +569,8 @@
       result: r, schedule: buyerSchedule(r), customer: state.customer, rep: state.rep || {},
       brand: cat.brandForProduct(p, state.cfg.type), number: state.saved && state.saved.number,
       date: new Date().toLocaleDateString('en-US'), projectName: root.ZK.Store.projectName({ customer: state.customer, result: r }),
-      photo: p && p.photo, shipsFrom: t.ships_from
+      photo: p && p.photo, shipsFrom: t.ships_from,
+      included: state.cfg.simpleIncluded   // Simple estimate only; undefined = standard list
     };
   }
 
@@ -593,6 +594,13 @@
     go('contract');
   }
 
+  // The Simple estimate's "What's included" text: the rep's saved edit, else the
+  // model's standard list (the proposal's wording), one item per line.
+  function simpleIncludedText(r){
+    return typeof state.cfg.simpleIncluded === 'string' ? state.cfg.simpleIncluded
+      : root.ZK.Documents.standardIncluded(r.quote).join('\n');
+  }
+
   function docDialog(){
     var r = currentResult(), rg = root.ZK.Documents.suggestedRange(r.quote.total);
     var o = document.createElement('div');
@@ -607,7 +615,12 @@
       + '<div id="zk-range-box" hidden><div class="fields">'
       + '<div class="field" data-field="rangeLow"><label for="zk-range-low">Low</label><input type="number" id="zk-range-low" min="0" step="1000" value="' + rg.low + '"><div class="err"></div></div>'
       + '<div class="field" data-field="rangeHigh"><label for="zk-range-high">High</label><input type="number" id="zk-range-high" min="0" step="1000" value="' + rg.high + '"><div class="err"></div></div>'
-      + '</div><p class="help">Suggested: the quote total ±10%, rounded.</p><div class="btn-row"><button type="button" class="btn primary" data-doc-kind="ballpark">Create ballpark estimate</button></div></div>'
+      + '</div><p class="help">Suggested: the quote total ±10%, rounded.</p>'
+      // Simple estimate only: the editable "What's included" list (one item per line).
+      + '<div class="field" id="zk-simple-box" hidden><label for="zk-simple-included">What\'s included</label>'
+      + '<textarea id="zk-simple-included" rows="8" maxlength="4000" aria-describedby="zk-simple-help">' + esc(simpleIncludedText(r)) + '</textarea>'
+      + '<p class="help" id="zk-simple-help">One item per line. Each line prints as a bullet. Clear it to leave this section off.</p></div>'
+      + '<div class="btn-row"><button type="button" class="btn primary" data-doc-kind="ballpark">Create ballpark estimate</button></div></div>'
       + '<div class="btn-row"><button type="button" class="btn quiet" data-doc-cancel="1">Cancel</button></div></div>';
     app.appendChild(o);
     o.querySelector('.doc-choice[data-doc-kind]').focus();
@@ -763,6 +776,7 @@
       if(kind === 'ballpark-open' || kind === 'simple-open'){
         var mk = kind === 'simple-open' ? 'simple' : 'ballpark', cb = $('#zk-range-box .btn.primary');
         cb.setAttribute('data-doc-kind', mk); cb.textContent = mk === 'simple' ? 'Create simple estimate' : 'Create ballpark estimate';
+        $('#zk-simple-box').hidden = mk !== 'simple';
         $('#zk-range-box').hidden = false; $('#zk-range-low').focus(); return;
       }
       var lo = parseFloat($('#zk-range-low').value), hi = parseFloat($('#zk-range-high').value), bad = false;
@@ -771,6 +785,8 @@
         f.classList.toggle('invalid', !ok); $('.err', f).textContent = ok ? '' : 'Enter a dollar amount.'; if(!ok) bad = true;
       });
       if(!bad && lo > hi){ var fh = $('[data-field="rangeHigh"]'); fh.classList.add('invalid'); $('.err', fh).textContent = 'High must be at least the low number.'; bad = true; }
+      // Kept on the quote (saved with it by openDoc) so it's there on reopen.
+      if(!bad && kind === 'simple') state.cfg.simpleIncluded = $('#zk-simple-included').value;
       if(!bad) openDoc(kind, { low: lo, high: hi });
       return;
     }

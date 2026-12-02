@@ -130,6 +130,41 @@ window.ZK_FLOW_EXTRA = async function(cat, W, h){
   rec('Simple estimate (kit): ±10% range shown once, included list, disclaimer, no other prices, no schedule or totals', simpleOk(sk, 'Zip Wall sheathing with taped seams'), { label: sk.label, prefilled: sk.prefilled, dollars: (sk.text.match(/\$\d/g) || []).length });
   var sm = await simpleFor({ type:'modular', productId:'teton', miles:100 });
   rec('Simple estimate (modular): ±10% range shown once, included list, disclaimer, no other prices, no schedule or totals', simpleOk(sm, 'Architectural design and full engineering'), { label: sm.label, prefilled: sm.prefilled, dollars: (sm.text.match(/\$\d/g) || []).length });
+  // 3c. Editable "What's included" (Sven/Chris via Kelsey 2026-12-02).
+  await quoteFor({ type:'shell', productId:'zion', miles:200 });
+  var stdList = W.ZK.Documents.standardIncluded(W.ZK.Flow.result().quote);
+  W.document.querySelector('[data-doc]').click();
+  W.document.querySelector('[data-doc-kind="ballpark-open"]').click();
+  var hiddenForBallpark = W.document.getElementById('zk-simple-box').hidden;
+  W.document.querySelector('[data-doc-kind="simple-open"]').click();
+  var ta = W.document.getElementById('zk-simple-included');
+  rec('Simple estimate box: shown for Simple only, pre-filled with the standard list one item per line',
+    hiddenForBallpark && !W.document.getElementById('zk-simple-box').hidden && ta.value === stdList.join('\n') && stdList.length > 3, { hiddenForBallpark: hiddenForBallpark, value: ta.value });
+  var edited = 'Pre-framed wall, floor, and roof panels\n\n   \nCustom deck package <script>window.__pwned=1<\/script><b>bold</b>\r\nTaxes & "fees" by owner\n';
+  ta.value = edited; edited = ta.value;   // a textarea turns \r\n into \n
+  W.document.querySelector('[data-doc-kind="simple"]').click(); await settle();
+  var ed = cap.contentDocument, lis = Array.prototype.map.call(ed.querySelectorAll('.se-list li'), function(li){ return li.textContent; });
+  rec('Edited list: one bullet per non-empty line, typed HTML printed as text (not run), saved with the quote',
+    lis.length === 3 && lis[0] === 'Pre-framed wall, floor, and roof panels' && lis[1] === 'Custom deck package <script>window.__pwned=1</script><b>bold</b>' && lis[2] === 'Taxes & "fees" by owner'
+      && !ed.querySelector('.se-list script, .se-list b') && !W.__pwned && !cap.contentWindow.__pwned
+      && rows[rows.length - 1].config.quote.cfg.simpleIncluded === edited, { lis: lis, saved: rows[rows.length - 1].config.quote.cfg.simpleIncluded });
+  var savedId = rows[rows.length - 1].id;
+  W.ZK.Flow.newQuote(); await W.ZK.Flow.openSaved(savedId); W.ZK.Flow.go('review');
+  W.document.querySelector('[data-doc]').click(); W.document.querySelector('[data-doc-kind="simple-open"]').click();
+  rec('Edited list is still there when the quote is reopened', W.document.getElementById('zk-simple-included').value === edited, W.document.getElementById('zk-simple-included').value);
+  W.document.getElementById('zk-simple-included').value = '  \n\n';
+  W.document.querySelector('[data-doc-kind="simple"]').click(); await settle();
+  var clr = cap.contentDocument.body.textContent;
+  rec('Cleared list: the "What\'s included" section is left off the PDF', clr.indexOf('What\'s included') === -1 && !cap.contentDocument.querySelector('.se-list') && clr.indexOf('Estimate only. Final pricing is set after design.') !== -1, 'section still shown');
+  W.document.querySelector('[data-doc]').click(); W.document.querySelector('[data-doc-kind="ballpark-open"]').click(); W.document.querySelector('[data-doc-kind="ballpark"]').click(); await settle();
+  var bpAfter = cap.contentDocument.body.textContent;
+  W.document.querySelector('[data-doc]').click(); W.document.querySelector('[data-doc-kind="proposal"]').click(); await settle();
+  var prAfter = cap.contentDocument.body.textContent;
+  rec('Ballpark and Proposal keep the standard included list when the Simple list is edited', bpAfter.indexOf(stdList[1]) !== -1 && prAfter.indexOf(stdList[1]) !== -1 && prAfter.indexOf(stdList[stdList.length - 1]) !== -1, 'standard list missing');
+  W.ZK.Flow.go('product'); W.document.querySelector('[data-product="kolob"]').click(); await h.sleep(0);
+  rec('Changing the model goes back to the new model\'s standard list', W.ZK.Flow.state.cfg.simpleIncluded === undefined, W.ZK.Flow.state.cfg.simpleIncluded);
+  W.ZK.Flow.go('review');
+
   W.document.querySelector('[data-doc]').click();
   W.document.querySelector('[data-doc-kind="simple-open"]').click();
   W.document.querySelector('[data-doc-kind="ballpark-open"]').click();

@@ -237,8 +237,8 @@ body.admin-bar .zk-tool.zk-tool { --zk-top: 32px; }
 .zk-tool.zk-tool .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
 
 /* ---------- Dialogs ---------- */
-.zk-tool.zk-tool .overlay { position: fixed; inset: 0; z-index: 200; background: rgba(23,21,15,.55); display: flex; align-items: center; justify-content: center; padding: 20px; }
-.zk-tool.zk-tool .dialog { background: var(--surface); border-radius: var(--radius-lg); box-shadow: 0 20px 60px rgba(0,0,0,.3); width: 100%; max-width: 440px; padding: 24px; }
+.zk-tool.zk-tool .overlay { position: fixed; inset: 0; z-index: 200; background: rgba(23,21,15,.55); display: flex; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; }
+.zk-tool.zk-tool .dialog { background: var(--surface); border-radius: var(--radius-lg); box-shadow: 0 20px 60px rgba(0,0,0,.3); width: 100%; max-width: 440px; padding: 24px; margin: auto; }
 .zk-tool.zk-tool .dialog h2 { margin: 0 0 6px; font-size: 20px; color: var(--ink); }
 .zk-tool.zk-tool .dialog p { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
 .zk-tool.zk-tool .doc-choice { display: block; width: 100%; text-align: left; border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 14px 16px; background: var(--surface); cursor: pointer; margin-bottom: 10px; font: inherit; }
@@ -354,3 +354,5 @@ body.admin-bar .zk-tool.zk-tool { --zk-top: 32px; }
   .zk-tool.zk-tool .srow-fields { grid-template-columns: 1fr; }
   .zk-tool.zk-tool .srow { padding: 12px; }
 }
+.zk-tool.zk-tool #zk-simple-box { margin: 6px 0 4px; }
+.zk-tool.zk-tool #zk-simple-box textarea { width: 100%; min-height: 160px; }

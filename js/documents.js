@@ -239,12 +239,19 @@
   // the proposal's "What's included" list with no prices, ONE range for the whole
   // project, and one short disclaimer. No line items, subtotals, totals or
   // payment schedule. The range comes from the same dialog as the Ballpark.
+  // "What's included" is editable per quote (Sven/Chris via Kelsey 2026-12-02):
+  // d.included is the rep's text, one item per line. Undefined = the standard
+  // list; empty lines are skipped; no lines at all = the section is left off.
+  function includedLines(text){
+    return String(text).split(/\r\n|\r|\n/).map(function(t){ return t.trim(); }).filter(Boolean);
+  }
+  function standardIncluded(q){ return scopeFor(q).included.slice(); }
   var SIMPLE_DISCLAIMER = 'Estimate only. Final pricing is set after design.';
   function simple(d){
     var r = d.result, q = r.quote, b = d.brand, c = brandColors(b), cust = d.customer, rep = d.rep || {};
     var location = [cust.city, cust.state].filter(Boolean).join(', ');
     var photo = absUrl(d.photo || KIND_PHOTO[q.kind] || 'photos/customhome.jpg');
-    var included = scopeFor(q).included;
+    var included = typeof d.included === 'string' ? includedLines(d.included) : standardIncluded(q);
     var label = 'font-size:10.5px; text-transform:uppercase; letter-spacing:0.08em; color:#888;';
     var css = '@page{size:letter;margin:0.45in;}'
       + '.se-top{display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; border-bottom:2px solid #1c1c1a; padding-bottom:12px;}'
@@ -269,8 +276,8 @@
       + '<div style="margin-top:18px; text-align:center; padding:14px; border:1.5px solid ' + c.main + '; border-radius:8px;">'
       + '<div style="' + label + '">Estimated project range</div>'
       + '<div class="se-range" style="font-size:30px; font-weight:700; letter-spacing:-0.02em; margin-top:4px; color:' + c.dark + ';">' + fmt(d.range.low) + ' &ndash; ' + fmt(d.range.high) + '</div></div>'
-      + '<h3 style="font-size:13px; text-transform:uppercase; letter-spacing:0.08em; color:#0f6e56; border-bottom:2px solid #0f6e56; padding-bottom:6px; margin:22px 0 0;">What\'s included</h3>'
-      + '<ul class="se-list">' + included.map(function(t){ return '<li style="margin-bottom:3px; break-inside:avoid;">' + esc(t) + '</li>'; }).join('') + '</ul>'
+      + (included.length ? '<h3 style="font-size:13px; text-transform:uppercase; letter-spacing:0.08em; color:#0f6e56; border-bottom:2px solid #0f6e56; padding-bottom:6px; margin:22px 0 0;">What\'s included</h3>'
+        + '<ul class="se-list">' + included.map(function(t){ return '<li style="margin-bottom:3px; break-inside:avoid; overflow-wrap:anywhere;">' + esc(t) + '</li>'; }).join('') + '</ul>' : '')
       + '<div style="margin-top:20px; padding-top:10px; border-top:1px solid #e2e0d8; font-size:11.5px; color:#5f5e5a;">' + esc(SIMPLE_DISCLAIMER) + '</div>'
       + '</div>';
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Estimate — ' + esc(cust.name) + '</title><style>' + css + '</style></head><body style="margin:0; background:#fff;">'
@@ -283,5 +290,5 @@
     return { low: roundK(total * 0.90), high: roundK(total * 1.10) };
   }
 
-  (root.ZK = root.ZK || {}).Documents = { ballpark: ballpark, proposal: proposal, simple: simple, suggestedRange: suggestedRange };
+  (root.ZK = root.ZK || {}).Documents = { ballpark: ballpark, proposal: proposal, simple: simple, standardIncluded: standardIncluded, includedLines: includedLines, suggestedRange: suggestedRange };
 })(window);
