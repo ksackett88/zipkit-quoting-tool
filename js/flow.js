@@ -582,8 +582,8 @@
     closeDialog(); busy(true);
     saveNow().then(function(){
       var d = docData();
-      if(kind === 'ballpark') d.range = range;
-      var html = kind === 'ballpark' ? root.ZK.Documents.ballpark(d) : root.ZK.Documents.proposal(d);
+      if(kind === 'ballpark' || kind === 'simple') d.range = range;
+      var html = kind === 'ballpark' ? root.ZK.Documents.ballpark(d) : kind === 'simple' ? root.ZK.Documents.simple(d) : root.ZK.Documents.proposal(d);
       w.document.open(); w.document.write(html); w.document.close();
     }).then(function(){ busy(false); }, function(){ busy(false); });
   }
@@ -603,6 +603,7 @@
         ? '<button type="button" class="doc-choice" disabled aria-describedby="zk-doc-area"><b>Proposal</b><span id="zk-doc-area">' + esc(serviceAreaText()) + '</span></button>'
         : '<button type="button" class="doc-choice" data-doc-kind="proposal"><b>Proposal</b><span>The real quote: price, scope and payment schedule.</span></button>')
       + '<button type="button" class="doc-choice" data-doc-kind="ballpark-open"><b>Ballpark estimate</b><span>One page with a price range, for early conversations.</span></button>'
+      + '<button type="button" class="doc-choice" data-doc-kind="simple-open"><b>Simple estimate</b><span>Photo, what\'s included and one price range. No line items.</span></button>'
       + '<div id="zk-range-box" hidden><div class="fields">'
       + '<div class="field" data-field="rangeLow"><label for="zk-range-low">Low</label><input type="number" id="zk-range-low" min="0" step="1000" value="' + rg.low + '"><div class="err"></div></div>'
       + '<div class="field" data-field="rangeHigh"><label for="zk-range-high">High</label><input type="number" id="zk-range-high" min="0" step="1000" value="' + rg.high + '"><div class="err"></div></div>'
@@ -758,14 +759,19 @@
     if(t.hasAttribute('data-doc-kind')){
       var kind = t.getAttribute('data-doc-kind');
       if(kind === 'proposal') return openDoc('proposal');
-      if(kind === 'ballpark-open'){ $('#zk-range-box').hidden = false; $('#zk-range-low').focus(); return; }
+      // Ballpark and Simple estimate share one range box (same ±10% suggestion).
+      if(kind === 'ballpark-open' || kind === 'simple-open'){
+        var mk = kind === 'simple-open' ? 'simple' : 'ballpark', cb = $('#zk-range-box .btn.primary');
+        cb.setAttribute('data-doc-kind', mk); cb.textContent = mk === 'simple' ? 'Create simple estimate' : 'Create ballpark estimate';
+        $('#zk-range-box').hidden = false; $('#zk-range-low').focus(); return;
+      }
       var lo = parseFloat($('#zk-range-low').value), hi = parseFloat($('#zk-range-high').value), bad = false;
       [['rangeLow', lo], ['rangeHigh', hi]].forEach(function(x){
         var f = $('[data-field="' + x[0] + '"]'), ok = x[1] >= 0;
         f.classList.toggle('invalid', !ok); $('.err', f).textContent = ok ? '' : 'Enter a dollar amount.'; if(!ok) bad = true;
       });
       if(!bad && lo > hi){ var fh = $('[data-field="rangeHigh"]'); fh.classList.add('invalid'); $('.err', fh).textContent = 'High must be at least the low number.'; bad = true; }
-      if(!bad) openDoc('ballpark', { low: lo, high: hi });
+      if(!bad) openDoc(kind, { low: lo, high: hi });
       return;
     }
     if(t.hasAttribute('data-save')){

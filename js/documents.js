@@ -1,4 +1,4 @@
-/* Customer documents: Ballpark estimate (1 page, range-priced) and Proposal.
+/* Customer documents: Ballpark estimate (1 page, range-priced), Simple estimate (range only, no line items) and Proposal.
    Ported from the old tool's generatePreliminaryEstimate() / generateProposal(),
    with the same wording, except where noted for Zip Kit modular. Returns full
    HTML pages; the caller opens them in a new window. */
@@ -235,11 +235,53 @@
       + html + printButton(c.main) + '<style>@media print{.noprint{display:none;} body{-webkit-print-color-adjust:exact; print-color-adjust:exact;}}</style></body></html>';
   }
 
+  // Simple estimate (Kelsey 2026-12-01): logo + contact, client, model + photo,
+  // the proposal's "What's included" list with no prices, ONE range for the whole
+  // project, and one short disclaimer. No line items, subtotals, totals or
+  // payment schedule. The range comes from the same dialog as the Ballpark.
+  var SIMPLE_DISCLAIMER = 'Estimate only. Final pricing is set after design.';
+  function simple(d){
+    var r = d.result, q = r.quote, b = d.brand, c = brandColors(b), cust = d.customer, rep = d.rep || {};
+    var location = [cust.city, cust.state].filter(Boolean).join(', ');
+    var photo = absUrl(d.photo || KIND_PHOTO[q.kind] || 'photos/customhome.jpg');
+    var included = scopeFor(q).included;
+    var label = 'font-size:10.5px; text-transform:uppercase; letter-spacing:0.08em; color:#888;';
+    var css = '@page{size:letter;margin:0.45in;}'
+      + '.se-top{display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; border-bottom:2px solid #1c1c1a; padding-bottom:12px;}'
+      + '.se-who{display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:18px;}'
+      + '.se-list{margin:8px 0 0; padding:0 0 0 18px; font-size:13px; line-height:1.6; columns:2; column-gap:28px;}'
+      + '@media (max-width:560px){.se-list{columns:1;} .se-range{font-size:26px !important;} .se-wrap{padding:18px 16px !important;}}'
+      + '@media print{.noprint{display:none;} body{-webkit-print-color-adjust:exact; print-color-adjust:exact;}}';
+    var html = ''
+      + '<div class="se-wrap" style="max-width:780px; margin:0 auto; padding:28px 32px; font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:#1c1c1a; box-sizing:border-box;">'
+      + '<div class="se-top"><div>' + logoBlock(b, 48)
+      + '<div style="font-size:11px; color:#5f5e5a; margin-top:6px; line-height:1.5;">' + esc(b.address) + '<br>' + esc(b.phone) + ' &nbsp;|&nbsp; ' + esc(b.email)
+      + (rep.name ? '<br>Your contact: <b>' + esc(rep.name) + '</b>' + (rep.email ? ' &middot; ' + esc(rep.email) : '') + (rep.phone ? ' &middot; ' + esc(rep.phone) : '') : '') + '</div></div>'
+      + '<div style="text-align:right;"><div style="font-size:20px; font-weight:700; letter-spacing:-0.02em; color:' + c.dark + ';">ESTIMATE</div>'
+      + '<div style="font-size:11px; color:#5f5e5a; margin-top:3px;">' + (d.number ? '#' + esc(d.number) + ' &middot; ' : '') + esc(d.date) + '</div></div></div>'
+      + '<div class="se-who"><div><div style="' + label + '">Prepared for</div>'
+      + '<div style="font-size:18px; font-weight:600; margin-top:3px;">' + esc(cust.name) + '</div>'
+      + (location ? '<div style="font-size:13px; color:#5f5e5a; margin-top:1px;">' + esc(location) + '</div>' : '') + '</div>'
+      + '<div style="text-align:right;"><div style="' + label + '">Model</div>'
+      + '<div style="font-size:18px; font-weight:600; margin-top:3px;">' + esc(q.model) + (q.units > 1 ? ' &times; ' + q.units : '') + '</div></div></div>'
+      + '<div style="margin-top:14px; width:100%; aspect-ratio:16/9; background:linear-gradient(135deg, ' + c.main + ', ' + c.dark + '); border-radius:8px; overflow:hidden;">'
+      + '<img src="' + esc(photo) + '" alt="' + esc(q.model) + '" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.style.display=\'none\';"></div>'
+      + '<div style="margin-top:18px; text-align:center; padding:14px; border:1.5px solid ' + c.main + '; border-radius:8px;">'
+      + '<div style="' + label + '">Estimated project range</div>'
+      + '<div class="se-range" style="font-size:30px; font-weight:700; letter-spacing:-0.02em; margin-top:4px; color:' + c.dark + ';">' + fmt(d.range.low) + ' &ndash; ' + fmt(d.range.high) + '</div></div>'
+      + '<h3 style="font-size:13px; text-transform:uppercase; letter-spacing:0.08em; color:#0f6e56; border-bottom:2px solid #0f6e56; padding-bottom:6px; margin:22px 0 0;">What\'s included</h3>'
+      + '<ul class="se-list">' + included.map(function(t){ return '<li style="margin-bottom:3px; break-inside:avoid;">' + esc(t) + '</li>'; }).join('') + '</ul>'
+      + '<div style="margin-top:20px; padding-top:10px; border-top:1px solid #e2e0d8; font-size:11.5px; color:#5f5e5a;">' + esc(SIMPLE_DISCLAIMER) + '</div>'
+      + '</div>';
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Estimate — ' + esc(cust.name) + '</title><style>' + css + '</style></head><body style="margin:0; background:#fff;">'
+      + html + printButton(c.main) + '</body></html>';
+  }
+
   // Suggested ballpark range: total ±10%, rounded to the nearest $1,000 (as before).
   function suggestedRange(total){
     var roundK = function(n){ return Math.max(0, Math.round(n / 1000) * 1000); };
     return { low: roundK(total * 0.90), high: roundK(total * 1.10) };
   }
 
-  (root.ZK = root.ZK || {}).Documents = { ballpark: ballpark, proposal: proposal, suggestedRange: suggestedRange };
+  (root.ZK = root.ZK || {}).Documents = { ballpark: ballpark, proposal: proposal, simple: simple, suggestedRange: suggestedRange };
 })(window);

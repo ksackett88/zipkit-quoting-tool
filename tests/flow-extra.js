@@ -106,6 +106,36 @@ window.ZK_FLOW_EXTRA = async function(cat, W, h){
   W.document.querySelector('[data-doc-cancel]').click();
   rec('Ballpark estimate refuses a high number below the low one', blocked, 'no error shown');
 
+  // 3b. Simple estimate (Kelsey 2026-12-01): one range, the proposal's included list, no prices anywhere else.
+  async function simpleFor(spec){
+    await quoteFor(spec);
+    W.document.querySelector('[data-doc]').click();
+    W.document.querySelector('[data-doc-kind="simple-open"]').click();
+    var btn = W.document.querySelector('#zk-range-box .btn.primary'), label = btn.textContent;
+    var rg = W.ZK.Documents.suggestedRange(W.ZK.Flow.result().quote.total);
+    var prefilled = W.document.getElementById('zk-range-low').value === String(rg.low) && W.document.getElementById('zk-range-high').value === String(rg.high);
+    btn.click(); await settle();
+    return { html: cap.contentDocument.documentElement.outerHTML, text: cap.contentDocument.body.textContent, rg: rg, label: label, prefilled: prefilled };
+  }
+  function simpleOk(s, scopeLine){
+    var dollars = (s.text.match(/\$\d/g) || []).length;
+    return s.prefilled && s.label === 'Create simple estimate'
+      && s.text.indexOf(W.ZK.Pricing.fmt(s.rg.low)) !== -1 && s.text.indexOf(W.ZK.Pricing.fmt(s.rg.high)) !== -1 && dollars === 2
+      && s.text.indexOf('What\'s included') !== -1 && s.text.indexOf(scopeLine) !== -1
+      && s.text.indexOf('Estimate only. Final pricing is set after design.') !== -1
+      && !/payment|subtotal|total|not included|PRELIMINARY/i.test(s.text.replace('Estimated project range', ''))
+      && s.html.indexOf('<img') !== -1 && s.text.indexOf('Screen Check') !== -1 && s.text.indexOf('Rep Test') !== -1;
+  }
+  var sk = await simpleFor({ type:'shell', productId:'zion', miles:200 });
+  rec('Simple estimate (kit): ±10% range shown once, included list, disclaimer, no other prices, no schedule or totals', simpleOk(sk, 'Zip Wall sheathing with taped seams'), { label: sk.label, prefilled: sk.prefilled, dollars: (sk.text.match(/\$\d/g) || []).length });
+  var sm = await simpleFor({ type:'modular', productId:'teton', miles:100 });
+  rec('Simple estimate (modular): ±10% range shown once, included list, disclaimer, no other prices, no schedule or totals', simpleOk(sm, 'Architectural design and full engineering'), { label: sm.label, prefilled: sm.prefilled, dollars: (sm.text.match(/\$\d/g) || []).length });
+  W.document.querySelector('[data-doc]').click();
+  W.document.querySelector('[data-doc-kind="simple-open"]').click();
+  W.document.querySelector('[data-doc-kind="ballpark-open"]').click();
+  W.document.querySelector('[data-doc-kind="ballpark"]').click(); await settle();
+  rec('Ballpark is unchanged after picking Simple first (same box, still the Preliminary Estimate)', cap.contentDocument.documentElement.outerHTML.indexOf('PRELIMINARY ESTIMATE') !== -1, 'ballpark mode not restored');
+
   // 4. Proposal promo credit (shell, promo on): total shown is total − credit.
   await quoteFor({ type:'shell', productId:'zion', promo:true });
   W.document.querySelector('[data-doc]').click(); W.document.querySelector('[data-doc-kind="proposal"]').click(); await settle();
