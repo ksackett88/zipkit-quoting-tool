@@ -144,7 +144,7 @@
     var crew = b && b.assembly && b.assembly.states;
     if(!st || !crew || crew.indexOf(st) !== -1) return { ok:true };
     var wood = ctx.catalog.data.rules && ctx.catalog.data.rules.wood_kit_states;
-    if(t.frame === 'steel' && wood && wood.indexOf(st) === -1){
+    if((t.frame === 'steel' || ctx.cfg.frame === 'steel') && wood && wood.indexOf(st) === -1){
       return { ok:false, overridable:false, text:'Steel kits in ' + st + ' are DIY only. Our assembly crew only works in ' + listText(crew) + '.' };
     }
     return { ok:false, overridable:true, text:'Our assembly crew works in ' + listText(crew) + ' only. This buyer is building in ' + st + '.' };
@@ -159,7 +159,7 @@
   function overrideOffered(ctx){ if(mvpModel(ctx)) return false; var r = assemblyRule(ctx); return !r.ok && r.overridable; }
   var overrideCtls = [
     { key:'assemblyOverride', type:'check', section:'more', label:'Override: send our assembly crew outside its states',
-      sub:'Only with the office\'s OK. Managers see the reason; nothing extra prints on the contract.', showIf: overrideOffered },
+      sub:'Only with Sven\'s OK. Managers see the reason; nothing extra prints on the contract.', showIf: overrideOffered },
     { key:'assemblyOverrideReason', type:'text', section:'more', label:'Why the crew is going (required)', placeholder:'e.g. Sven approved: the crew is in Lubbock that month',
       showIf: function(ctx){ return overrideOffered(ctx) && !!ctx.cfg.assemblyOverride; } }
   ];
@@ -199,6 +199,18 @@
         return list;
       } };
   }
+  // Every plan comes in wood or steel (Kelsey 2026-12-22). There's no steel price
+  // list yet, so the rep types the price; the wood price is never used for steel.
+  function frameCtls(each, engineering){
+    var steel = function(ctx){ return ctx.cfg.frame === 'steel'; };
+    var c = [{ key:'frame', type:'choices', label:'Wood or steel?', options: function(ctx){
+        return [{ value:'wood', title:'Wood', sub: ctx.pricing ? fmt(ctx.pricing.shell_kit) + each : '' }, { value:'steel', title:'Steel', sub:'Type the price' }];
+      } },
+      { key:'steelPrice', type:'number', label:'Steel kit price' + each, prefix:'$', min:0, step:'any', placeholder:'Get it from Sven', help:'Replaces the wood kit price. Shipping, snow load and windows are added on top.', showIf: steel }];
+    if(engineering) c.push({ key:'steelEngineering', type:'number', label:'Steel engineering', optional:true, prefix:'$', min:0, step:'any', placeholder:'Normal',
+      help: function(ctx){ return 'Leave it blank to use this plan\'s normal ' + fmt(ctx.pricing.engineering) + '.'; }, showIf: steel });
+    return c;
+  }
   var linesCtl = { key:'customLines', type:'lines', label:'Add-ons and credits', section:'more' };
   var promoCtl = { key:'promo', type:'check', section:'more', label:'Promo: credit the design retainer toward engineering', sub:'The retainer comes off the engineering invoice.' };
   var dryinCtl = { key:'dryin', type:'check', section:'more', label:'Include roof dry-in', sub:'Ice & water shield plus labor to close the roof to weather.' };
@@ -231,7 +243,7 @@
 
   var TYPES = {
     shell: {
-      controls: [
+      controls: frameCtls(' per home', true).concat([
         { key:'units', type:'stepper', label:'How many homes?' },
         milesCtl('Cedar City, UT'),
         snowChoice(),
@@ -245,7 +257,7 @@
         discountCtl('the kit'),
         { key:'mirroredEngineering', type:'check', section:'more', label:'Some homes are mirrored or changed', sub:'Adds 50% engineering for each extra home.', showIf: function(ctx){ return (parseInt(ctx.cfg.units, 10) || 1) > 1; } },
         dryinCtl, promoCtl
-      ].concat(paidCtls(true)).concat([linesCtl]),
+      ]).concat(paidCtls(true)).concat([linesCtl]),
       adjust: function(ctx){
         var z = ctx.pricing, t = ctx.catalog.type('shell'), items = [];
         if(ctx.cfg.windows) items.push({ key:'windows', title:'Window & door package (per home)', standard:'Standard ' + fmt(z.windows[ctx.cfg.windows]) });
@@ -281,7 +293,7 @@
     },
 
     garage: {
-      controls: [
+      controls: frameCtls(' per garage', false).concat([
         { key:'units', type:'stepper', label:'How many garages?' },
         { key:'garageUse', type:'choices', label:'Is it going with a Zip Kit home?',
           options: function(ctx){ var t = ctx.catalog.type('garage');
@@ -292,7 +304,7 @@
         milesCtl('Cedar City, UT'),
         assemblyChoice(' per garage'),
         dryinCtl
-      ].concat(paidCtls(false)).concat([linesCtl]),
+      ]).concat(paidCtls(false)).concat([linesCtl]),
       adjust: function(ctx){
         var t = ctx.catalog.type('garage');
         var std = ctx.cfg.garageUse === 'bundled' ? t.design_fee.bundled : t.design_fee.standalone;
@@ -413,7 +425,7 @@
     if(c.type === 'lines' || c.type === 'schedule' || c.type === 'addonChecks') return Array.isArray(c.type === 'addonChecks' ? cfg.addons : v) && (c.type === 'addonChecks' ? cfg.addons : v).length > 0;
     if(c.type === 'check') return !!v;
     if(c.key === 'discountPct') return (parseInt(v, 10) || 0) > 0;
-    if(c.key === 'shipRate') return false;
+    if(c.key === 'shipRate' || c.key === 'frame') return false;
     return v != null && v !== '';
   }
   // Every type with an assembly choice gets the override controls under Advanced.

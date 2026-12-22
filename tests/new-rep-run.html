@@ -92,6 +92,7 @@
     // 1 Customer
     Object.keys(c.customer).forEach(function(k){ type(q('[data-cust="' + k + '"]'), c.customer[k]); });
     click('[data-next="product"]'); await until(function(){ return F.state.step === 'product'; });
+    if(c.type === 'steel') click('[data-type="custom"]');      // steel is a choice on Custom project now
     if(F.state.type !== c.type) click('[data-type="' + c.type + '"]');
     if(c.project){
       await until(function(){ return q('[data-key="buildCost"]'); });
@@ -313,7 +314,7 @@
     var kitOnly = W().ZK.Documents.proposal(W().ZK.Flow.docData());
     rec('Kit only: the proposal doesn\'t list set-and-erect labor', !has(kitOnly, 'Labor to set and erect') && has(kitOnly, 'Zip Wall sheathing'), 'labor line');
     var txWarn = (q('#zk-area-warning') || {}).textContent || '';
-    rec('Wood kit in TX: Review warns to quote a steel kit; "Write the contract" stays on (a warning, not a block)', !wc.disabled && /Wood kits only ship to UT, ID, MT, WY, CO, AZ, NV, NM, CA, OR and WA\. Quote a steel kit instead\./.test(txWarn), { disabled: wc.disabled, warn: txWarn });
+    rec('Wood kit in TX: Review warns to switch to steel; "Write the contract" stays on (a warning, not a block)', !wc.disabled && /Wood kits only ship to UT, ID, MT, WY, CO, AZ, NV, NM, CA, OR and WA\. Switch it to steel instead\./.test(txWarn), { disabled: wc.disabled, warn: txWarn });
 
     // ---- modular options: the set is in the listed price ----
     W().ZK.Flow.state.customer.state = 'UT'; W().ZK.Flow.go('product'); await until(function(){ return W().ZK.Flow.state.step === 'product'; });

@@ -73,6 +73,7 @@
     setVal(q(W, '[data-cust="state"]'), 'UT');
     F.go('product'); await sleep(0);
     if(F.state.step !== 'product') return { skipped:'customer step blocked' };
+    if(cfg.type === 'steel') q(W, '[data-type="custom"]').click();      // steel is a choice on Custom project now
     var tab = q(W, '[data-type="' + cfg.type + '"]');
     if(F.state.type !== cfg.type){ if(!tab) return { skipped:'type not switched on' }; tab.click(); }
     if(cfg.productId){
