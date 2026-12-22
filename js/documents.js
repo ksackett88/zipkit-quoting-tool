@@ -9,14 +9,15 @@
   // Photos use the document-size copy where one is configured (ZK.photo).
   function absUrl(path){ return new URL(root.ZK.photo ? root.ZK.photo(path, 'doc') : path, root.location.href).href; }
 
+  var MOD_SET = 'Set on your foundation: crane, structural connections and stitch-up';
   var SCOPE = {
     'Shell Kit': {
       included: ['Pre-framed wall, floor, and roof panels','Zip Wall sheathing with taped seams','All structural posts, beams, headers, and metal hardware','All windows and exterior entry doors (with selected window package)','Framed decks and stairs, when shown in the design','Labor to set and erect panels, framing, trusses, window/door install','Shipping to the job site'],
       notIncluded: ['Foundation','Crane to set panels (scheduled by GC)','Roof sheathing dry-in (ice & water shield + labor)','Siding — materials and installation','Finished roofing (metal, shingles, etc.)','Mechanical, electrical, plumbing — materials and labor','Insulation, drywall, and interior finishes','General Contractor fee / profit','Sales tax']
     },
     'Modular': {
-      included: ['Completed move-in-ready modular unit','Architectural design and full engineering','Standard window and exterior door package','Interior finishes — cabinets, countertops, flooring, fixtures','Mechanical, electrical, plumbing fully installed','Appliances per standard spec'],
-      notIncluded: ['Site prep and foundation','Crane set on site','Shipping (billed per mile — see pricing breakdown)','Utility connections (water, sewer, power, gas)','Building permits and inspections','Sales tax']
+      included: ['Completed move-in-ready modular unit',MOD_SET,'Architectural design and full engineering','Standard window and exterior door package','Interior finishes — cabinets, countertops, flooring, fixtures','Mechanical, electrical, plumbing fully installed','Appliances per standard spec'],
+      notIncluded: ['Site prep and foundation','Shipping (billed per mile — see pricing breakdown)','Utility connections (water, sewer, power, gas)','Building permits and inspections','Sales tax']
     },
     'Garage': {
       included: ['Pre-framed 2×6 panel shell','Design and engineering','Shipping to the job site'],
@@ -43,6 +44,10 @@
         notIncluded: ['Anything not specifically listed above','Site prep and foundation','Utility connections','Building permits and inspections','Sales tax'] };
     }
     var s = SCOPE[q.kind] || SCOPE['Shell Kit'];
+    // A modular's price includes the set, unless the buyer arranges it.
+    if(q.kind === 'Modular' && (q.buyerSet || q.assembly)){
+      return { included: s.included.filter(function(t){ return t !== MOD_SET; }), notIncluded: ['Setting the home: crane, connections and stitch-up'].concat(s.notIncluded) };
+    }
     // Set-and-erect labor is ours only when our crew is added.
     if(s === SCOPE['Shell Kit'] && !(q.assembly && q.assembly.mode === 'added')){
       s = { included: s.included.filter(function(t){ return t.indexOf('Labor to set and erect panels') !== 0; }), notIncluded: s.notIncluded };
@@ -84,7 +89,8 @@
       : ' (pre-framed panelized ' + (q.kind === 'Shell Kit' ? 'shell kit' : q.kind === 'Garage' ? 'garage' : q.kind === 'Hangar' ? 'hangar' : 'kit') + ')');
     var scope = scopeFor(q).included;
     var scopeCapped = scope.length > 8 ? scope.slice(0, 8) : scope;
-    var asmNote = (q.assembly && q.assembly.mode === 'added') ? 'Site assembly is included in this estimate range and will be billed on a separate assembly contract.'
+    var asmNote = isModular && !q.assembly ? (q.buyerSet ? 'The buyer arranges the crane and the set.' : 'The set is included: crane, structural connections and stitch-up.')
+      : (q.assembly && q.assembly.mode === 'added') ? 'Site assembly is included in this estimate range and will be billed on a separate assembly contract.'
       : (q.assembly && q.assembly.mode === 'removed') ? 'Site assembly is NOT included — customer takes curb delivery and arranges own site set.'
       : 'Site assembly is optional and quoted on a separate assembly contract. Ask your sales rep for the assembly range.';
     var location = [cust.city, cust.state].filter(Boolean).join(', ');

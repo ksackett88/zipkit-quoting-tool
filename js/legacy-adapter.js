@@ -63,7 +63,7 @@
       cfg.units = s(f['s-units']) || 1; cfg.snow = SNOW[s(f['s-snow'])] || 'standard';
       var wi = parseInt(f['s-win'], 10); cfg.windows = wi >= 0 ? WIN_IDS[wi] : '';
       cfg.miles = s(f['s-miles']); cfg.discountPct = s(f['s-disc']);
-      adj(cfg, 'windows', f['s-win-override']); adj(cfg, 'shipping', f['s-ship-override']); adj(cfg, 'design', f['s-design-override']);
+      adj(cfg, 'windows', parseFloat(f['s-win-override']) > 0 ? f['s-win-override'] : ''); adj(cfg, 'shipping', f['s-ship-override']); adj(cfg, 'design', f['s-design-override']);
       cfg.designPaid = bool(f['s-design-paid']); cfg.engineeringPaid = bool(f['s-eng-paid']);
       cfg.mirroredEngineering = bool(f['s-eng-modified']); cfg.dryin = bool(f['s-dryin']);
     } else if(type === 'modular'){
@@ -76,7 +76,7 @@
         z.addons.forEach(function(a, i){ if(bool(ad['m-addon-' + i])) cfg.addons.push(a.id); });
       }
       cfg.miles = s(f['m-miles']); cfg.discountPct = s(f['m-disc']);
-      adj(cfg, 'base', f['m-base-override']); adj(cfg, 'windows', f['m-win-override']); adj(cfg, 'shipping', f['m-ship-override']);
+      adj(cfg, 'base', f['m-base-override']); adj(cfg, 'windows', parseFloat(f['m-win-override']) > 0 ? f['m-win-override'] : ''); adj(cfg, 'shipping', f['m-ship-override']);
     } else if(type === 'garage'){
       p = findProduct(cat, 'garage', f, 'g-model', row);
       cfg.units = s(f['g-units']) || 1; cfg.garageUse = s(f['g-design']) === '562' ? 'bundled' : 'standalone';
@@ -107,7 +107,7 @@
       if(p.aliases && q.model && p.aliases.indexOf(q.model) !== -1) notes.push(q.model + ' is now called ' + p.name + '.');
     }
     cfg.customLines = (config.customs || []).filter(function(c){ return s(c.desc) || s(c.amt); }).map(function(c){ return { desc: s(c.desc), amount: s(c.amt) }; });
-    if(Object.keys(cfg.adjustments).length) notes.push('Price adjustments from the old tool have no reason on file. Add one before sending.');
+    if(Object.keys(cfg.adjustments).length) notes.push('Price adjustments from the old tool were carried over. Check them.');
     return { customer: customerOf(row), cfg: cfg, notes: notes };
   }
 

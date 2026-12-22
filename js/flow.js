@@ -9,14 +9,13 @@
   var ENABLED_TYPES = ['shell', 'steel', 'modular', 'garage', 'hangar', 'custom'];
 
   // Quote to signed contract (Kelsey 2026-10-20). "Send" is the contract
-  // generator's Send page, opened by "Create the contract".
+  // generator's Send page, opened by "Write the contract".
   var STEPS = [
     { id:'customer', label:'Customer' },
     { id:'product',  label:'Model' },
     { id:'options',  label:'Options' },
     { id:'review',   label:'Review' },
-    { id:'contract', label:'Contract' },
-    { id:'send',     label:'Send', away:true }
+    { id:'send',     label:'Contract', away:true }
   ];
   var STATES = ['AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY'];
 
@@ -91,10 +90,6 @@
       if(cfg.miles !== '' && cfg.miles != null && !(Number(cfg.miles) >= 0)) e.miles = 'Distance can\'t be negative.';
       if(cfg.discountPct !== '' && cfg.discountPct != null){ var d = Number(cfg.discountPct); if(!(d >= 0 && d <= 15) || Math.floor(d) !== d) e.discountPct = 'Use a whole number from 0 to 15.'; }
       if(cfg.shipRate !== undefined && cfg.shipRate !== '' && !(Number(cfg.shipRate) >= 0)) e.shipRate = 'Rate can\'t be negative.';
-      Object.keys(cfg.adjustments || {}).forEach(function(k){
-        var a = cfg.adjustments[k];
-        if(a && String(a.amount).trim() !== '' && !String(a.reason || '').trim()) e['reason-' + k] = 'Say why the price changed. Managers see this.';
-      });
       var badLine = (cfg.customLines || []).some(function(l){
         var hasAmt = String(l.amount).trim() !== '', hasDesc = String(l.desc).trim() !== '';
         return (hasAmt && !hasDesc) || (hasDesc && !hasAmt);
@@ -111,16 +106,6 @@
         var info = P.customScheduleInfo(cfg.customSchedule);
         if(!info.isValid) e.customSchedule = 'Payments must add up to 100%, or click "Back to standard".';
       }
-    }
-    if(step === 'contract' && cfg){
-      var ct = ensureContract();
-      [['legalName', 'Add the buyer\'s full legal name, as it goes on the contract.'],
-       ['mailing', 'Add the buyer\'s mailing address.'],
-       ['site', 'Add the address of the building site.'],
-       ['shipTo', 'Add the city and state it ships to.'],
-       ['date', 'Add the contract date.']].forEach(function(f){ if(!String(ct[f[0]] || '').trim()) e['ct-' + f[0]] = f[1]; });
-      if(!ZK.Schedule.check(ct.schedule.rows).ok) e.schedule = 'Fix the payment schedule first (see the total under it).';
-      if(state.user && !(state.rep && state.rep.name)) e.rep = 'Add your name and phone below. They print on the contract.';
     }
     return e;
   }
@@ -237,8 +222,8 @@
 
   // Complete modular ships to its service states only (Kelsey, 2026-10-13), and
   // wood kits (panelized kits, garages, custom homes) to the wood-kit states
-  // (Kelsey, 2026-10-20). Outside them the rep can still make a Ballpark, but
-  // not a Proposal or a contract.
+  // (Kelsey, 2026-10-20). Outside them the rep sees a warning; nothing is
+  // blocked (Kelsey 2026-12-22, was a block).
   function outOfArea(){
     if(!state.cfg) return false;
     var t = cat.type(state.cfg.type), st = state.customer.state;
@@ -315,7 +300,7 @@
     var used = items.filter(function(i){ return a[i.key] && String(a[i.key].amount).trim() !== ''; });
     if(!used.length) return '';
     return '<div class="notice warn"><b>Price adjustments on this quote</b><ul class="notice-list">' + used.map(function(i){
-      return '<li>' + esc(i.title) + ': ' + fmt(parseFloat(a[i.key].amount) || 0) + ' — ' + esc(a[i.key].reason) + '</li>';
+      return '<li>' + esc(i.title) + ': ' + fmt(parseFloat(a[i.key].amount) || 0) + (a[i.key].reason ? ' — ' + esc(a[i.key].reason) : '') + '</li>';
     }).join('') + '</ul></div>';
   }
 
@@ -336,7 +321,7 @@
 
   function savedLine(){
     var s = state.saved;
-    if(!s || !s.number) return '<span class="help">Not saved yet. ' + (state.step === 'contract' ? 'Creating the contract saves it.' : 'Creating a document saves it.') + '</span>';
+    if(!s || !s.number) return '<span class="help">Not saved yet. ' + 'Creating a document or the contract saves it.' + '</span>';
     return '<span class="help">Saved as <b>' + esc(s.number) + '</b>' + (s.note ? ' · ' + esc(s.note) : '') + '</span>';
   }
 
@@ -358,9 +343,7 @@
       + '<div class="right" id="zk-review-actions"><span id="zk-saved-line">' + savedLine() + '</span>'
       + '<button type="button" class="btn" data-save="1">Save</button>'
       + '<button type="button" class="btn" data-doc="1">Send a proposal</button>'
-      + (outOfArea()
-        ? '<button type="button" class="btn primary" data-contract="1" disabled title="' + esc(serviceAreaText()) + '">Write the contract</button>'
-        : '<button type="button" class="btn primary" data-contract="1">Write the contract</button>')
+      + '<button type="button" class="btn primary" data-contract="1">Write the contract</button>'
       + '</div></div>'
       + '<div class="actions no-print"><button type="button" class="btn quiet" data-new-quote="1">Start a new quote</button></div>';
     return h;
@@ -412,97 +395,6 @@
     if(state.cfg.type === 'modular') return r.contract;
     return r.contract + (r.quote.engineering || 0) - (r.promoCredit || 0);
   }
-  function scheduleTotalHTML(){
-    var ct = ensureContract(), chk = ZK.Schedule.check(ct.schedule.rows), r = currentResult();
-    if(chk.ok) return '<b>✓ Adds up to 100%.</b> Contract total ' + fmt(contractTotal(r)) + '.';
-    var msg = chk.problems.length ? chk.problems[0] : '';
-    if(!msg) msg = 'Adds up to <b>' + chk.sum + '%</b>. ' + (chk.off > 0 ? 'Add ' + chk.off + '%' : 'Take ' + (-chk.off) + '% off') + ' before you create the contract.';
-    else msg = esc(msg);
-    return msg;
-  }
-  function scheduleRowHTML(b, i, count){
-    var r = b.row, kit = state.cfg.type !== 'modular';
-    var h = '<div class="srow" data-srow-box="' + i + '">'
-      + '<div class="srow-head"><span class="srow-name" data-srow-name="' + i + '">' + esc(b.name) + '</span><span class="srow-amt" data-srow-amt="' + i + '">' + (b.paid ? 'PAID' : fmt(b.amount)) + '</span></div>'
-      + '<div class="srow-fields">';
-    if(r.fixed) h += '<div class="field srow-pct"><span class="group-label">Amount</span><div class="fixed-note">Engineering (fixed)</div></div>';
-    else h += '<div class="field srow-pct"><label for="zk-srow-pct-' + i + '">' + (kit ? '% of the rest' : '% of the total') + '</label>'
-      + '<div class="inline"><input type="number" inputmode="decimal" min="0" max="100" step="any" id="zk-srow-pct-' + i + '" data-srow="' + i + '" data-part="pct" value="' + esc(r.pct) + '"><span class="suffix">%</span></div></div>';
-    h += '<div class="field srow-title"><label for="zk-srow-title-' + i + '">Name</label><input type="text" id="zk-srow-title-' + i + '" data-srow="' + i + '" data-part="title" value="' + esc(b.title) + '"></div>'
-      + '<div class="field full srow-when"><label for="zk-srow-when-' + i + '">When it\'s due (prints on the contract as written)</label><textarea rows="2" id="zk-srow-when-' + i + '" data-srow="' + i + '" data-part="when">' + esc(b.when) + '</textarea></div>'
-      + '</div>';
-    if(r.fixed) h += '<div class="help">' + (b.skip ? 'There\'s no engineering on this quote, so this row won\'t print on the contract.' : 'Kit contracts bill engineering first, so this row stays.') + '</div>';
-    else if(state.ui.confirmRemove === i){
-      var clause = ZK.Schedule.CLAUSE_ROLES[r.role];
-      h += '<div class="notice warn srow-confirm">Removing this payment also takes ' + esc(clause) + ' off the contract. '
-        + '<button type="button" class="btn sm" data-srow-remove-yes="' + i + '">Remove it</button> <button type="button" class="btn quiet sm" data-srow-remove-no="1">Keep it</button></div>';
-    } else if(count > 1) h += '<button type="button" class="adjust-link srow-remove" data-srow-remove="' + i + '">Remove this payment</button>';
-    return h + '</div>';
-  }
-  function scheduleEditorHTML(){
-    var ct = ensureContract(), Sc = ZK.Schedule, built = builtSchedule(), kit = state.cfg.type !== 'modular';
-    var keys = Sc.presetsFor(state.cfg.type, scheduleUnits());
-    var h = '<div class="subtle-head first">Payment schedule</div>'
-      + '<p class="help">' + (kit
-        ? 'Engineering is billed first. The other payments are percents of the rest (the contract total less engineering) and must add up to 100%.'
-        : 'Each payment is a percent of the contract total. They must add up to 100%.')
-      + ' Change the wording only if the buyer agreed to it.</p>'
-      + '<div class="sched-head"><div class="field"><label for="zk-preset">Start from</label><select id="zk-preset" data-preset="1">'
-      + keys.map(function(k){ return '<option value="' + k + '"' + (ct.schedule.preset === k ? ' selected' : '') + '>' + esc(Sc.presetLabel(k)) + '</option>'; }).join('')
-      + '<option value="blank"' + (ct.schedule.preset === 'blank' ? ' selected' : '') + '>Start blank</option></select></div></div>';
-    if(state.ui.presetPending) h += '<div class="notice warn">This replaces the payments below, including your changes. '
-      + '<button type="button" class="btn sm" data-preset-yes="1">Replace them</button> <button type="button" class="btn quiet sm" data-preset-no="1">Keep mine</button></div>';
-    h += '<div class="sched-rows">' + built.map(function(b, i){ return scheduleRowHTML(b, i, built.length); }).join('') + '</div>'
-      + '<div class="btn-row"><button type="button" class="btn" data-srow-add="1">+ Add a payment</button></div>'
-      + '<div class="sched-total' + (Sc.check(ct.schedule.rows).ok ? ' ok' : ' bad') + '" id="zk-sched-total" role="status">' + scheduleTotalHTML() + '</div>'
-      + '<div class="err" data-err="schedule"></div>';
-    return h;
-  }
-  // Typing in the editor updates names, amounts and the total in place (the
-  // field being typed in is never redrawn).
-  function patchSchedule(){
-    var built = builtSchedule(), chk = ZK.Schedule.check(state.contract.schedule.rows);
-    built.forEach(function(b, i){
-      var nm = $('[data-srow-name="' + i + '"]'); if(nm) nm.textContent = b.name;
-      var am = $('[data-srow-amt="' + i + '"]'); if(am) am.textContent = b.paid ? 'PAID' : fmt(b.amount);
-    });
-    var t = $('#zk-sched-total'); if(t){ t.innerHTML = scheduleTotalHTML(); t.classList.toggle('bad', !chk.ok); t.classList.toggle('ok', chk.ok); }
-    var go = $('[data-create-contract]'); if(go) go.disabled = !chk.ok;
-    showErrors('contract');
-  }
-  function contractField(key, labelText, extra){
-    var ct = state.contract, v = ct[key] == null ? '' : ct[key];
-    return '<div class="field' + (extra && extra.full ? ' full' : '') + '" data-field="ct-' + key + '"><label for="zk-ct-' + key + '">' + labelText + '</label>'
-      + '<input type="text" id="zk-ct-' + key + '" data-ct="' + key + '" value="' + esc(v) + '" autocomplete="off"' + (extra && extra.ph ? ' placeholder="' + esc(extra.ph) + '"' : '') + '>'
-      + (extra && extra.help ? '<div class="help">' + extra.help + '</div>' : '') + '<div class="err"></div></div>';
-  }
-  function renderContract(){
-    var r = currentResult(), c = state.customer, ct = ensureContract();
-    var h = '<h1 class="step-title">Contract for ' + esc(c.name) + '</h1>'
-      + '<p class="step-lead">' + esc(r.quote.model) + (r.quote.units > 1 ? ' × ' + r.quote.units : '') + '. Add what the quote doesn\'t have, then check the payment schedule. The contract prints exactly what\'s here.</p>'
-      + loadNotice();
-    if(outOfArea()){
-      return h + '<div class="notice bad"><b>' + esc(serviceAreaText()) + '</b> A contract can\'t be made for this quote.</div>'
-        + '<div class="actions"><button type="button" class="btn quiet" data-goto="review">Back</button></div>';
-    }
-    if(ct.contract_number) h += '<div class="notice info">This quote\'s contract is <b>' + esc(ct.contract_number) + '</b>. Creating it again updates that contract (until it\'s signed).</div>';
-    h += assemblyWarning()
-      + '<div class="card"><div class="subtle-head first">Buyer on the contract</div><div class="fields">'
-      + contractField('legalName', 'Buyer\'s full legal name', { full:true, help:'Everyone who signs, exactly as on their ID. Example: Pat and Sam Buyer.' })
-      + contractField('mailing', 'Mailing address', { full:true, ph:'Street, city, state, ZIP' })
-      + contractField('site', 'Building site address', { full:true, ph:'Street, city, state, ZIP, or the parcel number' })
-      + contractField('shipTo', 'Ships to (city, state)', {})
-      + contractField('date', 'Contract date', {})
-      + '</div></div>'
-      + '<div class="card" id="zk-schedule-card">' + scheduleEditorHTML() + '</div>'
-      + repCard() + '<div class="err" data-err="rep"></div>'
-      + '<div class="actions options-bar review-bar"><button type="button" class="btn quiet" data-goto="review">Back</button>'
-      + '<div class="right" id="zk-contract-actions"><span id="zk-saved-line">' + savedLine() + '</span>'
-      + '<button type="button" class="btn primary" data-create-contract="1"' + (ZK.Schedule.check(ct.schedule.rows).ok ? '' : ' disabled') + ' aria-describedby="zk-sched-total">Create the contract</button>'
-      + '</div></div>';
-    return h;
-  }
-
   // The figures the Custom Home contract needs (custom, garage, hangar, steel),
   // so it matches the quote to the dollar.
   function contractInputs(r){
@@ -518,25 +410,45 @@
       designPaid: !!q.designPaid, engineeringPaid: !!q.engineeringPaid, customs: customs };
   }
 
-  // Save the quote with its contract details, then open the Send page.
-  function createContract(){
-    var e = errorsFor('contract');
-    if(Object.keys(e).length){
-      state.shownErrors.__all = true; showErrors('contract');
-      var first = $('.invalid input, .invalid textarea') || $('[data-err="schedule"]:not(:empty)') || $('#zk-rep-card');
-      if(first && first.focus) first.focus();
-      if(first && first.scrollIntoView) first.scrollIntoView({ block:'center', behavior:'smooth' });
-      return;
-    }
-    if(outOfArea()){ toast(serviceAreaText(), true); return; }
-    var r = currentResult(), ct = state.contract;
-    ct.amounts = ZK.Schedule.printed(builtSchedule()).map(function(b){ return b.paid ? 'PAID' : Math.round(b.amount); });
+  // The window line names the window that was picked, whatever it costs.
+  function windowName(l){
+    var list = state.cfg.type === 'modular' ? pricingOf(product()).window_upgrades : cat.type('shell').window_packages;
+    var w = (list || []).filter(function(x){ return x.id === state.cfg.windows; })[0];
+    return w ? w.label : (l.sub || '');
+  }
+  // The contract's price lines, taken from the quote. The contract page starts
+  // from these; the rep changes them there.
+  function contractLines(r){
+    var modular = state.cfg.type === 'modular', out = [];
+    r.lines.forEach(function(l){
+      if(l.key === 'design' || (l.key === 'assembly' && l.kind === 'charge')) return;
+      if(l.kind === 'note'){
+        if(l.key === 'engineering' && r.quote.engineeringPaid) out.push({ label: l.label, amount: r.quote.engineering, note: 'Already paid' });
+        else if(l.key === 'shipping' && modular) out.push({ label: 'Shipping', amount: 0, note: '' });
+        return;
+      }
+      out.push({ label: l.key === 'base' && modular ? r.quote.model + ' Modular' : l.label, amount: (l.kind === 'credit' ? -1 : 1) * l.amount, note: l.key === 'base' && modular && r.quote.units === 1 ? 'Move-in ready, design & engineering included'
+        : l.key === 'windows' ? windowName(l) : (l.sub || '') });
+    });
+    if(r.promoCredit > 0) out.push({ label: 'Promo: design retainer credited toward engineering', amount: -r.promoCredit, note: '' });
+    return out;
+  }
+  // One click: the quote becomes a contract, and the contract page is where
+  // everything gets edited (Kelsey 2026-12-22).
+  function writeContract(){
+    var r = currentResult(), ct = ensureContract(), p = product(), z = pricingOf(p);
+    ct.legalName = ct.legalName || state.customer.name;
     ct.repName = (state.rep && state.rep.name) || '';
-    ct.inputs = contractInputs(r);
-    $$('#zk-contract-actions .btn').forEach(function(b){ b.disabled = true; });
-    var btn = $('[data-create-contract]'); if(btn) btn.textContent = 'Saving…';
+    ct.inputs = contractInputs(r); ct.lines = contractLines(r); ct.total = contractTotal(r); delete ct.amounts;
+    if(state.cfg.type === 'modular'){
+      var up = (z.window_upgrades || []).filter(function(w){ return w.id === state.cfg.windows; })[0];
+      ct.windowText = (up ? up.label : z.standard_windows) + ' windows';
+    }
+    ct.buyerSet = !!r.quote.buyerSet;
+    ct.scopeText = r.quote.customScope || [];
+    busy(true);
     saveNow().then(function(row){
-      if(!row){ render(); return; }
+      busy(false); if(!row) return;
       location.href = ZK.config.contractUrl + '?fromQuote=' + encodeURIComponent(row.id) + '&make=1';
     });
   }
@@ -546,7 +458,7 @@
     var t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.setAttribute('role', 'status'); t.textContent = msg;
     app.appendChild(t); setTimeout(function(){ t.remove(); }, bad ? 6000 : 3500);
   }
-  function busy(on){ $$('#zk-review-actions .btn').forEach(function(b){ b.disabled = !!on || (b.hasAttribute('data-contract') && outOfArea()); }); }
+  function busy(on){ $$('#zk-review-actions .btn').forEach(function(b){ b.disabled = !!on; }); }
 
   // Save (or update) the quote. Resolves to the saved row, or null if it failed.
   function saveNow(){
@@ -575,8 +487,7 @@
   }
 
   function openDoc(kind, range){
-    if(kind === 'proposal' && outOfArea()){ toast(serviceAreaText(), true); return; }
-    // Open the window during the click (pop-up blockers), then fill it.
+        // Open the window during the click (pop-up blockers), then fill it.
     var w = window.open('', '_blank');
     if(!w){ toast('Your browser blocked the new window. Allow pop-ups for this site, then try again.', true); return; }
     w.document.write('<!DOCTYPE html><title>Preparing…</title><body style="font-family:sans-serif;color:#6a6459;padding:40px;text-align:center">Preparing your document…</body>'); w.document.close();
@@ -590,8 +501,7 @@
   }
 
   function openContract(){
-    if(outOfArea()){ toast(serviceAreaText(), true); return; }
-    go('contract');
+    writeContract();
   }
 
   // The Simple estimate's "What's included" text: the rep's saved edit, else the
@@ -607,9 +517,7 @@
     o.className = 'overlay'; o.id = 'zk-doc-dialog';
     o.innerHTML = '<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="zk-doc-title">'
       + '<h2 id="zk-doc-title">Create a document</h2><p>Which one does the buyer need?</p>'
-      + (outOfArea()
-        ? '<button type="button" class="doc-choice" disabled aria-describedby="zk-doc-area"><b>Proposal</b><span id="zk-doc-area">' + esc(serviceAreaText()) + '</span></button>'
-        : '<button type="button" class="doc-choice" data-doc-kind="proposal"><b>Proposal</b><span>The real quote: price, scope and payment schedule.</span></button>')
+      + '<button type="button" class="doc-choice" data-doc-kind="proposal"><b>Proposal</b><span>The real quote: price, scope and payment schedule.</span></button>'
       + '<button type="button" class="doc-choice" data-doc-kind="ballpark-open"><b>Ballpark estimate</b><span>One page with a price range, for early conversations.</span></button>'
       + '<button type="button" class="doc-choice" data-doc-kind="simple-open"><b>Simple estimate</b><span>Photo, what\'s included and one price range. No line items.</span></button>'
       + '<div id="zk-range-box" hidden><div class="fields">'
@@ -631,7 +539,7 @@
   function render(){
     renderSteps();
     renderBrand();
-    var html = { customer: renderCustomer, product: renderProduct, options: renderOptions, review: renderReview, contract: renderContract }[state.step]();
+    var html = { customer: renderCustomer, product: renderProduct, options: renderOptions, review: renderReview }[state.step]();
     $('#zk-main').innerHTML = html;
     showErrors(state.step);
   }
@@ -704,14 +612,6 @@
   function onInput(ev){
     var el = ev.target;
     if(el.hasAttribute('data-cust')){ state.customer[el.getAttribute('data-cust')] = el.value; showErrors('customer'); return; }
-    if(el.hasAttribute('data-ct')){ state.contract[el.getAttribute('data-ct')] = el.value; showErrors('contract'); return; }
-    if(el.hasAttribute('data-srow')){
-      var row = state.contract.schedule.rows[+el.getAttribute('data-srow')], part = el.getAttribute('data-part');
-      if(part === 'pct') row.pct = el.value === '' ? '' : parseFloat(el.value);
-      else if(part === 'title'){ row.title = el.value; row.short = ''; }
-      else row.when = el.value;
-      patchSchedule(); return;
-    }
     if(el.id === 'zk-search'){ state.search = el.value; $('#zk-grid').innerHTML = productCards(); return; }
     if(!state.cfg) return;
     if(el.hasAttribute('data-key')){ setCfgFromInput(el); refreshLive(); return; }
@@ -734,14 +634,6 @@
   function onChange(ev){
     var el = ev.target;
     if(el.hasAttribute('data-cust')){ state.customer[el.getAttribute('data-cust')] = el.value; state.shownErrors[el.getAttribute('data-cust')] = true; showErrors('customer'); return; }
-    if(el.hasAttribute('data-ct')){ state.contract[el.getAttribute('data-ct')] = el.value; state.shownErrors['ct-' + el.getAttribute('data-ct')] = true; showErrors('contract'); return; }
-    if(el.hasAttribute('data-srow')){ state.shownErrors.schedule = true; patchSchedule(); return; }
-    if(el.hasAttribute('data-preset')){
-      var Sc = ZK.Schedule, s = state.contract.schedule;
-      if(Sc.isPreset(s.rows, s.preset)) applyPreset(el.value);
-      else { state.ui.presetPending = el.value; refreshSchedule(); }
-      return;
-    }
     if(!state.cfg) return;
     if(el.hasAttribute('data-key')){
       setCfgFromInput(el); state.shownErrors[el.getAttribute('data-key')] = true;
@@ -795,24 +687,7 @@
       return saveNow().then(function(row){ busy(false); if(row) toast('Saved as ' + row.quote_number + '.'); });
     }
     if(t.hasAttribute('data-contract')) return openContract();
-    if(t.hasAttribute('data-create-contract')) return createContract();
-    if(t.hasAttribute('data-preset-yes')){ var k = state.ui.presetPending; state.ui.presetPending = null; applyPreset(k); return; }
-    if(t.hasAttribute('data-preset-no')){ state.ui.presetPending = null; refreshSchedule(); return; }
-    if(t.hasAttribute('data-srow-add')){
-      // A new payment goes before the final payment, so the final stays last.
-      var rows = state.contract.schedule.rows, at = rows.length;
-      for(var fi = 0; fi < rows.length; fi++) if(rows[fi].role === 'final') at = fi;
-      rows.splice(at, 0, ZK.Schedule.blankRow()); state.ui.confirmRemove = null; refreshSchedule();
-      var ti = $('#zk-srow-pct-' + at); if(ti) ti.focus();
-      return;
-    }
-    if(t.hasAttribute('data-srow-remove')){
-      var ri = +t.getAttribute('data-srow-remove'), rrow = state.contract.schedule.rows[ri];
-      if(ZK.Schedule.CLAUSE_ROLES[rrow.role]){ state.ui.confirmRemove = ri; refreshSchedule(); return; }
-      state.contract.schedule.rows.splice(ri, 1); refreshSchedule(); return;
-    }
-    if(t.hasAttribute('data-srow-remove-yes')){ state.contract.schedule.rows.splice(+t.getAttribute('data-srow-remove-yes'), 1); state.ui.confirmRemove = null; refreshSchedule(); return; }
-    if(t.hasAttribute('data-srow-remove-no')){ state.ui.confirmRemove = null; refreshSchedule(); return; }
+    
     if(t.hasAttribute('data-new-quote')) return newQuote();
     if(t.hasAttribute('data-rep-edit')){ state.ui.editRep = true; render(); return; }
     if(t.hasAttribute('data-rep-save')){
@@ -853,20 +728,6 @@
     }
     if(t.hasAttribute('data-sched-add')){ state.cfg.customSchedule = state.cfg.customSchedule || []; state.cfg.customSchedule.push({ name:'', pct:'', desc:'' }); refreshForm(); return; }
     if(t.hasAttribute('data-remove-sched')){ state.cfg.customSchedule.splice(+t.getAttribute('data-remove-sched'), 1); refreshForm(); return; }
-  }
-  function applyPreset(key){
-    var s = state.contract.schedule;
-    s.preset = key; s.picked = true;
-    s.rows = key === 'blank'
-      ? (state.cfg.type === 'modular' ? [] : ZK.Schedule.preset(ZK.Schedule.defaultPreset(state.cfg.type, scheduleUnits())).slice(0, 1)).concat([ZK.Schedule.blankRow()])
-      : ZK.Schedule.preset(key);
-    state.ui.confirmRemove = null;
-    refreshSchedule();
-  }
-  function refreshSchedule(){
-    var card = $('#zk-schedule-card'); if(!card) return;
-    card.innerHTML = scheduleEditorHTML();
-    patchSchedule();
   }
   function onToggle(ev){ if(ev.target.matches && ev.target.matches('[data-more]')) state.ui.moreOpen = ev.target.open; }
   function onKey(ev){ if(ev.key === 'Escape' && $('#zk-doc-dialog')) closeDialog(); }
@@ -999,9 +860,11 @@
       state.ui.loadNote = { bad: bad, html: '<b>Opened ' + esc(row.quote_number || 'saved quote') + '.</b> ' + notes.join(' ') };
       var wantContract = new URLSearchParams(location.search).get('step') === 'contract';
       if(!state.customer.state){ notes.push('Add the state it will be built in before you send anything.'); wantContract = false; }
-      state.reached = stepIndex(wantContract ? 'contract' : 'review');
-      state.step = wantContract ? 'contract' : 'review';
+      state.reached = stepIndex('review');
+      state.step = 'review';
       render();
+      // "Contract" in the portal goes straight to the contract page.
+      if(wantContract && r && !state.saved.readOnly && !state.saved.hasInvoices) writeContract();
     }).catch(function(e){
       console.error(e);
       state.ui.loadNote = { bad: true, html: '<b>That saved quote couldn\'t be opened.</b> ' + esc((e && e.message) || '') + ' Start a new one, or ask the office.' };

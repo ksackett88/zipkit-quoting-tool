@@ -117,13 +117,13 @@
     var h = '<div class="adjust">';
     h += '<button type="button" class="adjust-link" data-adjust-toggle="1" aria-expanded="' + (open ? 'true' : 'false') + '">' + (open ? 'Hide price adjustments' : 'Adjust a price') + (count ? ' (' + count + ' adjusted)' : '') + '</button>';
     if(open){
-      h += '<div class="adjust-box"><div class="help adjust-note">Only for a price you agreed with the customer. Each change needs a reason; managers see it on the quote.</div>';
+      h += '<div class="adjust-box"><div class="help adjust-note">Type the new price. 0 means no charge, blank means the normal price.</div>';
       items.forEach(function(i){
         var a = (ctx.cfg.adjustments || {})[i.key] || {};
         h += '<div class="adj-row">'
           + '<div><div class="adj-title">' + esc(i.title) + '</div><div class="adj-std">' + i.standard + '</div></div>'
           + '<div class="field" data-field="adj-' + i.key + '"><input type="number" inputmode="decimal" min="0" step="any" data-adj="' + i.key + '" data-part="amount" placeholder="New $" value="' + esc(a.amount == null ? '' : a.amount) + '" aria-label="New price for ' + esc(i.title) + '"></div>'
-          + '<div class="field reason" data-field="reason-' + i.key + '"><input type="text" data-adj="' + i.key + '" data-part="reason" placeholder="Reason (required), e.g. Matched competitor quote" value="' + esc(a.reason || '') + '" aria-label="Reason for ' + esc(i.title) + '"><div class="err" data-err="reason-' + i.key + '"></div></div>'
+          + '<div class="field reason" data-field="reason-' + i.key + '"><input type="text" data-adj="' + i.key + '" data-part="reason" placeholder="Reason (optional), e.g. Matched competitor quote" value="' + esc(a.reason || '') + '" aria-label="Reason for ' + esc(i.title) + '"><div class="err" data-err="reason-' + i.key + '"></div></div>'
           + '</div>';
       });
       h += '</div>';
@@ -138,6 +138,8 @@
   // wood-kit states are DIY only, with no override.
   function listText(a){ return a.join(', ').replace(/, (\w+)$/, ' and $1'); }
   function assemblyRule(ctx){
+    // The set is part of a modular's price, so crew states don't apply (Kelsey 2026-12-22).
+    if(ctx.type === 'modular' && ctx.cfg.assembly !== 'add') return { ok:true };
     var st = ctx.customerState, t = ctx.catalog.type(ctx.type) || {}, b = ctx.catalog.brandFor(ctx.type);
     var crew = b && b.assembly && b.assembly.states;
     if(!st || !crew || crew.indexOf(st) !== -1) return { ok:true };
@@ -178,6 +180,22 @@
         // include assembly). A quote saved with it still shows it, so it reopens
         // at its saved price, and the rep can switch it off.
         if(ctx.cfg.assembly === 'remove') list.push({ value:'remove', title:'Curb delivery credit (old quote, no longer offered)', sub: a ? '−' + fmt(a) + shareText : '' });
+        return list;
+      } };
+  }
+  // Modular: the set is included in the listed price (Kelsey 2026-12-22). The
+  // buyer can still arrange it; that never moves the price by itself.
+  function setChoice(){
+    return { key:'assembly', type:'choices', label:'Setting the home', showIf: function(ctx){ return !mvpModel(ctx); },
+      tip:'Modular prices include the set: crane, connections to the foundation and stitch-up.',
+      options: function(ctx){
+        var a = ctx.result && ctx.result.assemblyEach, list = [
+          { value:'none',  title:'Set included', sub:'In the listed price' },
+          { value:'buyer', title:'Buyer arranges the set', sub:'Same price. Lower it with "Adjust a price" if you agreed to.' }
+        ];
+        // Quotes saved before this keep their choice, so they reopen at the same price.
+        if(ctx.cfg.assembly === 'add') list.push({ value:'add', title:'Separate assembly contract (old quote)', sub: a ? '+' + fmt(a) + ' per unit. Pick "Set included" to take it off.' : '' });
+        if(ctx.cfg.assembly === 'remove') list.push({ value:'remove', title:'Curb delivery credit (old quote)', sub: a ? '−' + fmt(a) + ' per unit' : '' });
         return list;
       } };
   }
@@ -242,7 +260,7 @@
         { key:'units', type:'stepper', label: function(ctx){ return ctx.pricing && ctx.pricing.price_basis === 'per_module' ? 'How many modules?' : 'How many units?'; } },
         milesCtl(null),
         snowChoice(),
-        assemblyChoice(' per unit'),
+        setChoice(),
         { key:'windows', type:'select', section:'more', label:'Window upgrade',
           showIf: function(ctx){ return ctx.pricing.window_upgrades.length > 0; },
           options: function(ctx){
