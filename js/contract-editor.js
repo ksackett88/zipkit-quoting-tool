@@ -153,13 +153,16 @@
       if(end) body.insertBefore(tr, end); else body.appendChild(tr);
     });
   }
+  // A $0 line prints INCLUDED, unless its price isn't set yet (shipping with no miles).
+  function lineAmount(l){ return Number(l.amount) ? money(l.amount) : l.open ? 'NOT INCLUDED' : 'INCLUDED'; }
+  function boxAmount(l){ return !Number(l.amount) && l.open ? 'Not included' : money(Number(l.amount) || 0); }
   function paint(d, ed){
     each(d.querySelectorAll('[data-f]'), function(s){ s.textContent = ed.fields[s.getAttribute('data-f')] || '____________________'; });
     var t = total(ed), am = amounts(ed), nm = payNames(ed);
     each(d.querySelectorAll('[data-total]'), function(s){ s.textContent = money(t); });
     each(d.querySelectorAll('table[data-num="cost"]'), function(tb){
       if(!ed.lines.length) return;
-      fillTable(tb, ed.lines.map(function(l){ return [l.label, Number(l.amount) ? money(l.amount) : 'INCLUDED', l.note || '']; }), 1, true);
+      fillTable(tb, ed.lines.map(function(l){ return [l.label, lineAmount(l), l.note || '']; }), 1, true);
     });
     if(!ed.payTouched) return;      // untouched: the standard wording stays word for word
     each(d.querySelectorAll('table[data-num="cover"]'), function(tb){ fillTable(tb, ed.payments.map(function(p, i){ return [nm[i], p.paid ? 'PAID' : money(am[i])]; }), 1, false); });
@@ -207,7 +210,7 @@
   }
   var DOC_CSS = '@media screen{body{padding:14px 18px!important;outline:0}[data-num],[data-f],[data-total]{cursor:pointer}[data-num]:hover,[data-f]:hover,[data-total]:hover{outline:2px solid #d85a30;outline-offset:2px}'
     + '[data-f]{background:rgba(216,90,48,.14);border-radius:3px}p:hover,li:hover,td:hover{background:rgba(216,90,48,.06)}}'
-    + '@media screen and (max-width:640px){table{table-layout:fixed;width:100%!important}td,th{word-break:break-word}img{max-width:100%;height:auto}}';
+    + '@media screen and (max-width:640px){table{table-layout:fixed;width:100%!important}td,th{word-break:break-word}img{max-width:100%;height:auto!important}div[style*="space-between"]{flex-wrap:wrap;gap:10px}}';
   function show(which){
     S.showing = which;
     var f = $('mk-frame');
@@ -272,7 +275,7 @@
   function panel(){
     var ed = S.ed, dis = locked() ? ' disabled' : '', h = '';
     h += '<section class="ce-card"><h2>Price</h2><div id="ce-lines">' + ed.lines.map(function(l, i){
-      return '<div class="ce-line"><input aria-label="What it is" data-l="label" data-i="' + i + '" value="' + esc(l.label) + '"' + dis + '><input aria-label="Price" class="ce-amt" data-l="amount" data-i="' + i + '" value="' + esc(money(Number(l.amount) || 0)) + '" inputmode="text"' + dis + '><button type="button" class="ce-x" data-act="line-del" data-i="' + i + '" aria-label="Remove ' + esc(l.label) + '"' + dis + '>×</button>'
+      return '<div class="ce-line"><input aria-label="What it is" data-l="label" data-i="' + i + '" value="' + esc(l.label) + '"' + dis + '><input aria-label="Price" class="ce-amt" data-l="amount" data-i="' + i + '" value="' + esc(boxAmount(l)) + '" inputmode="text"' + dis + '><button type="button" class="ce-x" data-act="line-del" data-i="' + i + '" aria-label="Remove ' + esc(l.label) + '"' + dis + '>×</button>'
         + '<input class="ce-note" aria-label="Note" data-l="note" data-i="' + i + '" value="' + esc(l.note || '') + '" placeholder="Note (optional)"' + dis + '></div>';
     }).join('') + '</div><button type="button" class="mk-btn sm" data-act="line-add"' + dis + '>+ Add a line</button><p class="ce-hint">Renaming a line never changes the price. $0 prints as Included. For a discount, type a minus: -500.</p><div class="ce-total"><span>Contract total</span><b id="ce-total"></b></div></section>';
     h += '<section class="ce-card"><h2>Payments</h2><div id="ce-pays">' + ed.payments.map(function(p, i){
@@ -296,7 +299,7 @@
   function onPanel(ev){
     var e = ev.target, ed = S.ed, i = +e.getAttribute('data-i'), k;
     if(e.hasAttribute('data-field')){ ed.fields[e.getAttribute('data-field')] = e.value; }
-    else if((k = e.getAttribute('data-l'))){ ed.lines[i][k] = k === 'amount' ? parseMoney(e.value) : e.value; if(k === 'amount') ed.payTouched = true; }
+    else if((k = e.getAttribute('data-l'))){ ed.lines[i][k] = k === 'amount' ? parseMoney(e.value) : e.value; if(k === 'amount'){ ed.payTouched = true; if(ed.lines[i].open && !/not/i.test(e.value)){ delete ed.lines[i].open; ed.lines[i].note = ''; document.querySelector('[data-l="note"][data-i="' + i + '"]').value = ''; } } }
     else if((k = e.getAttribute('data-p'))){
       var p = ed.payments[i];
       if(k === 'paid') p.paid = e.checked;
@@ -387,7 +390,7 @@
   document.addEventListener('DOMContentLoaded', function(){
     $('ce-panel').addEventListener('input', onPanel);
     $('ce-panel').addEventListener('click', onAct);
-    $('ce-panel').addEventListener('focusout', function(e){ if(e.target.matches('[data-l="amount"]')) e.target.value = money(S.ed.lines[+e.target.getAttribute('data-i')].amount); setTimeout(numbers, 0); });
+    $('ce-panel').addEventListener('focusout', function(e){ if(e.target.matches('[data-l="amount"]')) e.target.value = boxAmount(S.ed.lines[+e.target.getAttribute('data-i')]); setTimeout(numbers, 0); });
     $('ce-rowbar').addEventListener('mousedown', function(e){ e.preventDefault(); });
     $('ce-rowbar').addEventListener('click', function(e){ var b = e.target.closest('[data-row]'); if(b) rowAct(b.getAttribute('data-row')); });
   });

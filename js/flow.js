@@ -424,7 +424,7 @@
       if(l.key === 'design' || (l.key === 'assembly' && l.kind === 'charge')) return;
       if(l.kind === 'note'){
         if(l.key === 'engineering' && r.quote.engineeringPaid) out.push({ label: l.label, amount: r.quote.engineering, note: 'Already paid' });
-        else if(l.key === 'shipping' && modular) out.push({ label: 'Shipping', amount: 0, note: '' });
+        else if(l.key === 'shipping' && modular) out.push({ label: 'Shipping', amount: 0, open: true, note: 'Priced by the mile once the distance is set' });
         return;
       }
       out.push({ label: l.key === 'base' && modular ? r.quote.model + ' Modular' : l.label, amount: (l.kind === 'credit' ? -1 : 1) * l.amount, note: l.key === 'base' && modular && r.quote.units === 1 ? 'Move-in ready, design & engineering included'
