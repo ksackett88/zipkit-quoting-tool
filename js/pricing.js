@@ -20,7 +20,7 @@
      windows         window package id (shell) or upgrade id (modular); null = none
      addons          [addon id, …]                       (modular)
      garageUse       'standalone' | 'bundled'             (garage)
-     assembly        'none' | 'remove' | 'add'
+     assembly        'none' | 'remove' | 'add' | 'buyer' (modular: buyer arranges the set, same price)
      dryin, designPaid, engineeringPaid, mirroredEngineering, promo   (booleans)
      customLines     [{ desc, amount }]
      adjustments     { base, windows, shipping, design }: each { amount, reason }
@@ -95,8 +95,8 @@
     var stdWin = hasWin ? z.windows[cfg.windows] : 0;
     var wAdj = adj(cfg, 'windows');
     var winOverride = wAdj ? wAdj.amount : 0;
-    var winIsOverride = hasWin && winOverride > 0 && winOverride !== stdWin;
-    var win = hasWin ? (winOverride > 0 ? winOverride : stdWin) : 0;
+    var winIsOverride = hasWin && !!wAdj && winOverride !== stdWin;
+    var win = hasWin ? (wAdj ? winOverride : stdWin) : 0;   // $0 means no charge (Kelsey 2026-12-22)
     var computedShipPer = miles * rate;
     var sAdj = adj(cfg, 'shipping');
     var shipPer = sAdj ? sAdj.amount : computedShipPer;
@@ -121,7 +121,7 @@
     else lines.push(charge('engineering', 'Engineering submittal', eng, 'full submittal engineered docs' + (units > 1 && !engModified ? ' · covers all ' + units + ' identical units' : '')));
     if(!engPaid && additionalEng > 0) lines.push(charge('engineering_extra', 'Additional engineering', additionalEng, '50% of ' + fmt(eng) + ' × ' + (units - 1) + ' mirrored/adjusted unit' + (units - 1 > 1 ? 's' : '')));
     if(snow > 0) lines.push(charge('snow', 'Snow load upgrade', snow * units, units > 1 ? fmt(snow) + ' × ' + units : 'per unit'));
-    if(win > 0){
+    if(hasWin){
       var winSubBase = winIsOverride ? 'non-standard package · incl. entry doors, shipping & install' : 'incl. standard entry doors, shipping & install';
       lines.push(charge('windows', 'Window & door package', win * units, units > 1 ? fmt(win) + ' × ' + units + ' · ' + winSubBase : winSubBase, { adjusted: winIsOverride }));
     } else lines.push(note('windows', 'Windows & doors', 'not included', 'select a package — doors come with it'));
@@ -169,8 +169,8 @@
     var stdWinCost = up ? up.price : 0;
     var wAdj = adj(cfg, 'windows');
     var mWinOverride = wAdj ? wAdj.amount : 0;
-    var mWinIsOverride = !!up && mWinOverride > 0 && mWinOverride !== stdWinCost;
-    var winCost = up ? (mWinOverride > 0 ? mWinOverride : stdWinCost) : 0;
+    var mWinIsOverride = !!up && !!wAdj && mWinOverride !== stdWinCost;
+    var winCost = up ? (wAdj ? mWinOverride : stdWinCost) : 0;   // $0 means no charge
 
     var chosen = cfg.addons || [];
     var addonTotal = 0, addonLines = [];
@@ -187,8 +187,8 @@
       : (units > 1 ? fmt(base) + ' × ' + units + (perModule ? ' modules' : ' units') : (perModule ? 'per module' : 'move-in ready'));
     lines.push(charge('base', 'Completed modular unit', base * units, unitSub, { adjusted: isOverride }));
     if(disc > 0) lines.push(credit('discount', 'Multi-unit discount', discPer * units, disc + '% off base'));
-    if(winCost > 0){
-      var mWinSubBase = mWinIsOverride ? 'non-standard upgrade · custom selection' : up.label;
+    if(up){
+      var mWinSubBase = winCost > 0 ? (mWinIsOverride ? 'non-standard upgrade · custom selection' : up.label) : up.label + ' · no charge';
       lines.push(charge('windows', 'Window upgrade', winCost * units, units > 1 ? fmt(winCost) + ' × ' + units + ' · ' + mWinSubBase : mWinSubBase, { adjusted: mWinIsOverride }));
     }
     lines = lines.concat(addonLines);
@@ -212,7 +212,8 @@
     return finish(cfg, p, lines, {
       kind: 'Modular', model: p.name, units: units,
       design: 0, engineering: 0, contract: contract, total: total,
-      company: brand, assembly: asm.record
+      company: brand, assembly: asm.record,
+      buyerSet: cfg.assembly === 'buyer' || undefined      // the set is in the price unless the buyer arranges it
     }, units > 1 ? fmt(total / units) + (perModule ? ' per module' : ' per unit') : '');
   }
 

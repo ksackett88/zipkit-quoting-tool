@@ -56,7 +56,7 @@
     if(kind === 'choice'){
       var r = els.filter(function(e){ return e.value === String(v); })[0];
       // The curb credit is only on quotes saved with it (Kelsey 2026-10-21): load it the way a saved quote does.
-      if(!r && key === 'assembly' && v === 'remove'){ W.ZK.Flow.state.cfg.assembly = 'remove'; W.ZK.Flow.go('options'); r = qa(W, '[data-key="assembly"]').filter(function(e){ return e.value === 'remove'; })[0]; }
+      if(!r && key === 'assembly' && (v === 'remove' || v === 'add')){ W.ZK.Flow.state.cfg.assembly = v; W.ZK.Flow.go('options'); r = qa(W, '[data-key="assembly"]').filter(function(e){ return e.value === v; })[0]; }
       if(!r) return false;
       r.checked = true; fire(r, 'change'); return true;
     }

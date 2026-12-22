@@ -22,7 +22,8 @@
      reaches the real database and nothing is sent to anyone.
        ?             run everything and report PASS/FAIL in the title
        ?shot=kit&at=contract   stop at a step and show it (for screenshots);
-                               at = customer | product | options | review | contract | send -->
+                               at = customer | product | options | review | contract
+                               (contract is the contract page; "send" still works and means the same) -->
 <div id="report">Running…</div>
 <iframe id="app" title="Quote tool"></iframe>
 <script>
@@ -30,7 +31,8 @@
   'use strict';
   if(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){ document.getElementById('report').textContent = 'Runs on a local server only.'; return; }
   localStorage.setItem('zk-test-store', '1');
-  var params = new URLSearchParams(location.search), SHOT = params.get('shot'), AT = params.get('at') || 'send';
+  var params = new URLSearchParams(location.search), SHOT = params.get('shot'), AT = params.get('at') || 'contract';
+  if(AT === 'send') AT = 'contract';
   if(SHOT) document.body.classList.add('shot');
   var frame = document.getElementById('app'), results = [];
   function rec(name, pass, detail){ results.push({ name: name, pass: !!pass, detail: pass ? undefined : detail }); }
@@ -75,7 +77,7 @@
       options:{ miles:'90' },
       contract:{ legalName:'Dakota Housing Test LLC', mailing:'PO Box 7, Rexburg, ID 83440', site:'Sample Lots 1–3, Rexburg, ID 83440' } }
   };
-  var ORDER = ['customer', 'product', 'options', 'review', 'contract', 'send'];
+  var ORDER = ['customer', 'product', 'options', 'review', 'contract'];
   function stop(at){ return SHOT && ORDER.indexOf(at) >= ORDER.indexOf(AT); }
 
   // One rep, one quote, one contract, all through the screens.
@@ -84,6 +86,7 @@
     await load('../quote.html');
     await until(function(){ return W().ZK && W().ZK.Flow && q('[data-cust="name"]'); });
     var F = W().ZK.Flow;
+    var steps = Array.prototype.map.call(D().querySelectorAll('#zk-steps .label'), function(e){ return e.textContent.trim(); }).join('|');
     W().scrollTo(0, 0);
     if(stop('customer')){ type(q('[data-cust="name"]'), c.customer.name); return; }
     // 1 Customer
@@ -112,21 +115,49 @@
     if(stop('options')) return;
     click('[data-next="review"]'); await until(function(){ return F.state.step === 'review'; });
     if(stop('review')) return;
-    // 4 Review -> 5 Contract
-    click('[data-contract]'); await until(function(){ return F.state.step === 'contract'; });
+    // 4 Review: the rep's own details are asked for here, once.
     if(q('[data-rep-save]')){ type(q('#zk-rep-name'), 'Casey New'); type(q('#zk-rep-phone'), '435-555-0199'); click('[data-rep-save]'); await wait(100); }
-    Object.keys(c.contract).forEach(function(k){ type(q('[data-ct="' + k + '"]'), c.contract[k]); });
-    await wait(100);
-    if(stop('contract')) return;
     // The proposal the buyer would get from this quote (same rows as the contract?).
     var proposal = W().ZK.Documents.proposal(F.docData());
-    var made = await until(function(){ var b = q('[data-create-contract]'); return b && !b.disabled && b; });
-    made.click();
-    // 6 Send (the contract generator's Send page, same tab)
-    await until(function(){ return /ZipKit_Contract_Generator/.test(W().location.href) && q('#mk-status') && !/Preparing/.test(q('#mk-status').textContent); }, 30000);
-    await until(function(){ var f = q('#mk-frame'); return f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.innerHTML.length > 1000; });
-    return { status: q('#mk-status').textContent, bad: q('#mk-status').classList.contains('bad'), doc: W().ZK_MAKE.docs.main, row: W().ZK_MAKE && W().ZK_MAKE.row, proposal: proposal };
+    var res = F.result(), quoteTotal = res.contract + (F.state.cfg.type === 'modular' ? 0 : (res.quote.engineering || 0) - (res.promoCredit || 0));
+    // 5 Contract: one click, and the contract page opens (the old Contract step is gone).
+    click('[data-contract]');
+    await contractReady();
+    if(q('#mk-status').classList.contains('bad')) return { status: q('#mk-status').textContent, bad: true, doc: '', proposal: proposal, amounts: [], ed: { lines: [], html: {} } };
+    // What the quote doesn't have is typed once, in the panel beside the contract.
+    var PANEL = { legalName:'buyer', mailing:'buyerAddr', site:'site' };
+    Object.keys(c.contract).forEach(function(k){ type(q('#ce-f-' + PANEL[k]), c.contract[k]); });
+    await W().ZK.ContractEditor.saved();
+    var out = snap(proposal, quoteTotal); out.steps = steps;
+    return out;
   }
+  // The contract page is open and the contract is drawn (or it says why not).
+  async function contractReady(){
+    await until(function(){ return /ZipKit_Contract_Generator/.test(W().location.href) && q('#mk-status'); }, 30000);
+    await until(function(){
+      if(q('#mk-status').classList.contains('bad')) return true;
+      var E = W().ZK && W().ZK.ContractEditor, f = q('#mk-frame');
+      return E && E.state() && f && f.contentDocument && f.contentDocument.querySelector('[data-num="cost"]');
+    }, 30000);
+    await wait(300);
+  }
+  function CE(){ return W().ZK.ContractEditor; }
+  function FD(){ return q('#mk-frame').contentDocument; }
+  function frameText(){ return FD().body.textContent.replace(/\s+/g, ' '); }
+  // One row of a scope table in the contract, as its cells' text.
+  function scopeRow(start){
+    var tr = Array.prototype.filter.call(FD().querySelectorAll('tr'), function(r){ return r.cells.length && r.cells[0].textContent.replace(/\s+/g, ' ').trim().indexOf(start) === 0; })[0];
+    return tr ? Array.prototype.map.call(tr.cells, function(c){ return c.textContent.replace(/\s+/g, ' ').trim(); }) : null;
+  }
+  // What's on the contract page right now: the saved contract, its numbers, its row.
+  function snap(proposal, quoteTotal){
+    var st = CE().state(), ed = st.ed;
+    return { status: q('#mk-status').textContent, bad: q('#mk-status').classList.contains('bad'), doc: ed.html.main, setServices: ed.html.setServices || '',
+      row: st.row, ed: JSON.parse(JSON.stringify(ed)), total: CE().total(ed), amounts: CE().amounts(ed).map(function(a){ return Math.round(a); }),
+      crane: scopeRow('Crane set'), proposal: proposal, quoteTotal: quoteTotal };
+  }
+  function rowsNow(){ return JSON.parse(localStorage.getItem('zk-test-rows')); }
+  function sum(a){ return a.reduce(function(x, y){ return x + y; }, 0); }
 
   function has(doc, s){ return doc.indexOf(s) !== -1; }
   var SITE = 'Freight pricing assumes Seller' ;
@@ -134,13 +165,16 @@
     localStorage.removeItem('zk-test-rows'); localStorage.removeItem('zk-test-profile'); localStorage.removeItem('zk-test-admin');
     // ---- the panelized kit ----
     var k = await drive('kit');
-    var built = W().ZK_MAKE;
-    rec('Kit: contract made and saved on the Send page', !k.bad && /saved for Pat Rivera and Sam Rivera/.test(k.status), k.status);
+    rec('Kit: "Write the contract" opens the contract page with the contract saved; the legal name and addresses typed in the panel print on it',
+      !k.bad && /Not sent yet/.test(k.status) && k.row.product_kind === 'contract-shell' && k.row.buyer_name === 'Pat Rivera and Sam Rivera'
+      && has(k.doc, 'Pat Rivera and Sam Rivera') && has(k.doc, '123 Example Lane, Driggs, ID 83422') && has(k.doc, '456 Sample Road, Driggs, ID 83422'), k.status);
+    rec('Kit: the quote tool has no Contract step any more (Customer, Model, Options, Review, Contract page)', k.steps === 'Customer|Model|Options|Review|Contract', k.steps);
     var quote = JSON.parse(localStorage.getItem('zk-test-rows')).filter(function(r){ return r.product_kind === 'shell'; })[0];
-    var amounts = quote.config.contract.amounts, P = quote.config.payment_schedule;
+    var amounts = k.amounts, P = quote.config.payment_schedule;
     var ps = {}; P.forEach(function(s){ ps[s.key] = s.amount; });
     rec('Kit: payments 2, 3 and Final equal the quote\'s 45/45/10 to the dollar',
       amounts[1] === Math.round(ps.materials) && amounts[2] === Math.round(ps.preship) && amounts[3] === Math.round(ps.final), { amounts: amounts, quote: ps });
+    rec('Kit: the contract total equals the quote to the dollar, and the payments add up to it', k.total === k.quoteTotal && sum(amounts) === Math.round(k.total), { contract: k.total, quote: k.quoteTotal, amounts: amounts });
     rec('Kit: Section 5 table, materials and Load Confirmation clauses, warranty line, one schedule',
       has(k.doc, 'Payment 2 — Materials Procurement (45%)') && has(k.doc, 'Payment 2 constitutes reimbursement for materials procured specifically for Buyer\'s Kit')
       && has(k.doc, 'Final Payment — Load Confirmation (10%)') && has(k.doc, 'The Final Payment is due upon Seller\'s issuance of Load Confirmation')
@@ -153,21 +187,34 @@
     rec('Kit: the proposal shows the contract\'s payment rows, wording and amounts (no old "Final set" schedule)',
       has(k.proposal, 'Payment 2 — Materials Procurement (45%)') && has(k.proposal, 'Final Payment — Load Confirmation (10%)') && has(k.proposal, 'Due upon Seller')
       && !has(k.proposal, 'Final set') && !has(k.proposal, 'Pre-ship (45%)')
-      && amounts.every(function(a){ return a === 'PAID' || has(k.proposal, '$' + a.toLocaleString('en-US')); }), 'proposal schedule');
+      && amounts.every(function(a){ return has(k.proposal, '$' + a.toLocaleString('en-US')); }), 'proposal schedule');
     rec('Kit with our crew: proposal lists set-and-erect labor, says "billed on a separate assembly contract", never names an LLC',
       has(k.proposal, 'Labor to set and erect panels') && has(k.proposal, 'billed on a separate assembly contract') && !has(k.proposal, 'Zip Kit Assembly'), 'assembly wording');
-    rec('Kit: assembly quote also makes the Set Services agreement', !!(built.docs.setServices && has(built.docs.setServices, 'Set Services Agreement')), 'no set services');
+    rec('Kit: assembly quote also makes the Set Services agreement, with its own tab', has(k.setServices, 'Set Services Agreement') && !q('#mk-tab-setservices').hidden, 'no set services');
     // Mark as sent, then signed
     click('#mk-sent'); await until(function(){ return /Sent /.test(q('#mk-status').textContent); });
     rec('Kit: Mark as sent stamps the date', /Sent \d/.test(q('#mk-status').textContent), q('#mk-status').textContent);
-    // Making it again updates the same contract (no copy)
-    var cid = W().ZK_MAKE.row.id;
+    // "Contract" on the saved quote opens the same contract, edits and all (no copy)
+    var cid = k.row.id;
     await load('../quote.html?open=' + encodeURIComponent(quote.id) + '&step=contract');
-    await until(function(){ return W().ZK && W().ZK.Flow && W().ZK.Flow.state.step === 'contract' && q('[data-create-contract]'); });
-    click('[data-create-contract]');
-    await until(function(){ return /ZipKit_Contract_Generator/.test(W().location.href) && q('#mk-status') && !/Preparing/.test(q('#mk-status').textContent); }, 30000);
-    var contracts = JSON.parse(localStorage.getItem('zk-test-rows')).filter(function(r){ return r.product_kind === 'contract-shell'; });
-    rec('Kit: making the contract again updates it (one contract row), and it reads "not sent" again', contracts.length === 1 && contracts[0].id === cid && /updated/.test(q('#mk-status').textContent) && /Not sent yet/.test(q('#mk-status').textContent), { n: contracts.length, status: q('#mk-status').textContent });
+    await contractReady();
+    var contracts = rowsNow().filter(function(r){ return r.product_kind === 'contract-shell'; }), again = snap();
+    rec('Kit: opening the contract again from the quote opens the same one with its edits (one contract row, still "Sent")',
+      contracts.length === 1 && contracts[0].id === cid && again.row.id === cid && has(again.doc, 'Pat Rivera and Sam Rivera') && has(again.doc, '123 Example Lane') && /Sent \d/.test(again.status), { n: contracts.length, status: again.status });
+    // "Start over from the quote" asks first, then redraws the same contract from the quote
+    click('#ce-over'); var asked = q('#ce-over').textContent;
+    click('#ce-over');
+    await until(function(){ try { return /over=1/.test(W().location.search) || !W().ZK || !W().ZK.ContractEditor.state(); } catch(e){ return true; } }, 10000).catch(function(){});
+    await until(function(){ return W().ZK && W().ZK.ContractEditor && W().ZK.ContractEditor.state() && /open=/.test(W().location.search) && FD() && FD().querySelector('[data-num="cost"]') && !has(FD().body.textContent, '123 Example Lane'); }, 30000);
+    await wait(300);
+    contracts = rowsNow().filter(function(r){ return r.product_kind === 'contract-shell'; });
+    var over = snap();
+    rec('Kit: "Start over from the quote" asks first, then rewrites the same contract from the quote (one row, typed edits gone, same total)',
+      /Sure\?/.test(asked) && contracts.length === 1 && contracts[0].id === cid && !has(over.doc, '123 Example Lane') && over.total === k.total, { asked: asked, n: contracts.length, total: over.total });
+    // Put the buyer details back and mark it sent, as the rep would.
+    type(q('#ce-f-buyer'), 'Pat Rivera and Sam Rivera'); type(q('#ce-f-buyerAddr'), '123 Example Lane, Driggs, ID 83422'); type(q('#ce-f-site'), '456 Sample Road, Driggs, ID 83422');
+    await CE().saved();
+    if(!q('#mk-sent').hidden){ click('#mk-sent'); await until(function(){ return /Sent /.test(q('#mk-status').textContent); }); }
 
     // ---- the one-unit modular ----
     var m = await drive('modular');
@@ -185,7 +232,13 @@
       has(m.proposal, 'Payment 1 — Design &amp; Engineering (5%)') && has(m.proposal, 'Payment 5 — Final Payment (5%)') && has(m.proposal, 'Due when the last Modular Unit is set on site.')
       && !has(m.proposal, 'Construction Begins') && mq.config.payment_schedule.every(function(s){ return s.key !== 'design'; }) && mq.config.payment_schedule[0].key === 'design-engineering', mq.config.payment_schedule.map(function(s){ return s.key; }));
     var mps = mq.config.payment_schedule.map(function(s){ return Math.round(s.amount); });
-    rec('Modular: the five amounts equal the quote\'s 5/30/30/30/5 to the dollar', JSON.stringify(mq.config.contract.amounts) === JSON.stringify(mps), { contract: mq.config.contract.amounts, quote: mps });
+    rec('Modular: the five amounts equal the quote\'s 5/30/30/30/5 to the dollar, and the contract total equals the quote', JSON.stringify(m.amounts) === JSON.stringify(mps) && m.total === m.quoteTotal, { contract: m.amounts, quote: mps, total: m.total, quoteTotal: m.quoteTotal });
+    rec('Modular: the set is included in the price. No assembly line, no +10%, no separate Set Services agreement',
+      !m.ed.lines.some(function(l){ return /assembl|set services/i.test(l.label); }) && !m.setServices && !(mq.quote_data && mq.quote_data.assembly) && sum(m.ed.lines.map(function(l){ return l.amount; })) === m.quoteTotal, m.ed.lines);
+    rec('Modular: the contract\'s scope list has the crane set on the seller\'s side',
+      !!m.crane && m.crane[1] === 'X' && m.crane[2] === '', m.crane);
+    rec('Modular: the proposal lists the set as included (crane, connections, stitch-up), not under "not included"',
+      has(m.proposal, 'Set on your foundation: crane, structural connections and stitch-up') && !has(m.proposal, 'Crane set on site') && !has(m.proposal, 'Setting the home: crane, connections and stitch-up'), 'proposal scope');
 
     // ---- five units ----
     var u = await drive('multi');
@@ -196,16 +249,17 @@
       && has(u.doc, 'Payment 7 — Final Payment: 5% of the Purchase Price, plus any approved change orders or invoices not yet paid')
       && has(u.doc, '5% plus any approved change orders or invoices not yet paid, after the last Modular Unit is set on site.'), 'multi wording');
     var uq = JSON.parse(localStorage.getItem('zk-test-rows')).filter(function(r){ return r.product_kind === 'modular' && r.units === 5; })[0];
-    var sum = uq.config.contract.amounts.reduce(function(a, b){ return a + b; }, 0);
-    rec('Multi-unit: seven payments add up to the contract total exactly', uq.config.contract.amounts.length === 7 && sum === Math.round(uq.contract_amount), { amounts: uq.config.contract.amounts, total: uq.contract_amount });
+    rec('Multi-unit: seven payments add up to the contract total exactly, and it equals the quote', u.amounts.length === 7 && sum(u.amounts) === Math.round(uq.contract_amount) && u.total === u.quoteTotal && Math.round(u.row.contract_amount) === Math.round(uq.contract_amount), { amounts: u.amounts, total: uq.contract_amount, contract: u.total });
+    rec('Multi-unit (Gallatin × 5): the set is included. No assembly line, crane set on the seller\'s side',
+      !u.ed.lines.some(function(l){ return /assembl/i.test(l.label); }) && !u.setServices && !!u.crane && u.crane[1] === 'X' && has(u.proposal, 'Set on your foundation: crane, structural connections and stitch-up'), { lines: u.ed.lines, crane: u.crane });
 
     // ---- garage and steel use the Custom Home contract, to the dollar ----
     var g = await drive('garage');
-    rec('Garage (UT): Custom Home contract made, amounts match the quote', !g.bad && has(g.doc, 'Custom Home Purchase Agreement'), g.status);
+    rec('Garage (UT): Custom Home contract made, total matches the quote', !g.bad && has(g.doc, 'Custom Home Purchase Agreement') && g.total === g.quoteTotal && sum(g.amounts) === Math.round(g.total), { status: g.status, total: g.total, quote: g.quoteTotal });
     rec('Garage with $0 engineering: no Engineering row on the contract or proposal; materials is Payment 1',
       !has(g.doc, '— Engineering') && !has(g.doc, 'Engineered plans') && has(g.doc, 'Payment 1 — Materials Procurement (45%)') && !has(g.proposal, '— Engineering') && has(g.proposal, 'Payment 1 — Materials Procurement (45%)'), 'engineering row');
     var s = await drive('steel');
-    rec('Steel kit (TX, DIY): sold outside the wood-kit states, Custom Home contract made, amounts match', !s.bad && has(s.doc, 'Freight pricing assumes Seller'), s.status);
+    rec('Steel kit (TX, DIY): sold outside the wood-kit states, Custom Home contract made, total matches the quote', !s.bad && has(s.doc, 'Freight pricing assumes Seller') && s.total === s.quoteTotal && sum(s.amounts) === Math.round(s.total), { status: s.status, total: s.total, quote: s.quoteTotal });
 
     // ---- MVP Ridgeline and Dakota, back for now (Kelsey 2026-10-22) ----
     var mvpRows = function(){ return JSON.parse(localStorage.getItem('zk-test-rows')); };
@@ -213,13 +267,13 @@
     var rq = mvpRows().filter(function(r){ return r.product_kind === 'modular' && r.model === 'Ridgeline'; })[0];
     rec('MVP Ridgeline: quoted and contracted as Mountain Valley Prefab, amounts match the quote, modular wording, MVP phone',
       !rg.bad && rq && rq.brand === 'mvp' && has(rg.doc, 'Mountain Valley Prefab, LLC') && has(rg.doc, '208-970-6904') && has(rg.doc, 'Due at project start to begin design and engineering.')
-      && has(rg.proposal, 'Mountain Valley Prefab') && JSON.stringify(rq.config.contract.amounts) === JSON.stringify(rq.config.payment_schedule.map(function(s){ return Math.round(s.amount); })),
+      && has(rg.proposal, 'Mountain Valley Prefab') && JSON.stringify(rg.amounts) === JSON.stringify(rq.config.payment_schedule.map(function(s){ return Math.round(s.amount); })) && rg.total === rg.quoteTotal,
       { status: rg.status, brand: rq && rq.brand });
     var dk = await drive('dakota');
     var dq = mvpRows().filter(function(r){ return r.product_kind === 'modular' && r.model === 'Dakota'; })[0];
     rec('MVP Dakota: priced per module (3 modules), contracted as Mountain Valley Prefab, amounts match the quote',
       !dk.bad && dq && dq.brand === 'mvp' && dq.units === 3 && has(dk.doc, 'Mountain Valley Prefab, LLC') && /modules/.test(dk.proposal)
-      && JSON.stringify(dq.config.contract.amounts) === JSON.stringify(dq.config.payment_schedule.map(function(s){ return Math.round(s.amount); })),
+      && JSON.stringify(dk.amounts) === JSON.stringify(dq.config.payment_schedule.map(function(s){ return Math.round(s.amount); })) && dk.total === dk.quoteTotal,
       { status: dk.status, units: dq && dq.units });
 
     // ---- sales rules on the screens ----
@@ -244,9 +298,9 @@
     rec('MVP models: Dakota asks "How many modules?", and MVP models have no Zip Kit assembly choice',
       /How many modules\?/.test(unitsLabel) && q('[data-ctl="assembly"]').hidden && q('[data-ctl="assemblyOverride"]').hidden, { label: unitsLabel, assemblyHidden: q('[data-ctl="assembly"]').hidden });
     click('[data-next="review"]'); await until(function(){ return W().ZK.Flow.state.step === 'review'; });
-    var dkCO = q('[data-contract]');
-    rec('MVP models: Ridgeline and Dakota are on the modular cards; Dakota in CO gets the modular out-of-area block',
-      cardsMod.indexOf('ridgeline') !== -1 && cardsMod.indexOf('dakota') !== -1 && dkCO.disabled, { cards: cardsMod, disabled: dkCO.disabled });
+    var dkCO = q('[data-contract]'), dkWarn = (q('#zk-area-warning') || {}).textContent || '';
+    rec('MVP models: Ridgeline and Dakota are on the modular cards; Dakota in CO shows the modular out-of-area warning, and nothing is blocked',
+      cardsMod.indexOf('ridgeline') !== -1 && cardsMod.indexOf('dakota') !== -1 && !dkCO.disabled && /UT, ID, MT and WY/.test(dkWarn), { cards: cardsMod, disabled: dkCO.disabled, warn: dkWarn });
     var catT = W().ZK.Flow.catalog(); catT.data.rules.show_temporary_models = false;
     var hidden = catT.products('modular').map(function(p){ return p.id; });
     catT.data.rules.show_temporary_models = true;
@@ -258,19 +312,52 @@
     wc = q('[data-contract]');
     var kitOnly = W().ZK.Documents.proposal(W().ZK.Flow.docData());
     rec('Kit only: the proposal doesn\'t list set-and-erect labor', !has(kitOnly, 'Labor to set and erect') && has(kitOnly, 'Zip Wall sheathing'), 'labor line');
-    rec('Wood kit in TX: "Write the contract" is off and says to quote a steel kit', wc.disabled && /Wood kits only ship to UT, ID, MT, WY, CO, AZ, NV, NM, CA, OR and WA\. Quote a steel kit instead\./.test(wc.title), wc.title);
+    var txWarn = (q('#zk-area-warning') || {}).textContent || '';
+    rec('Wood kit in TX: Review warns to quote a steel kit; "Write the contract" stays on (a warning, not a block)', !wc.disabled && /Wood kits only ship to UT, ID, MT, WY, CO, AZ, NV, NM, CA, OR and WA\. Quote a steel kit instead\./.test(txWarn), { disabled: wc.disabled, warn: txWarn });
 
-    // ---- the schedule editor refuses anything but 100% ----
+    // ---- modular options: the set is in the listed price ----
+    W().ZK.Flow.state.customer.state = 'UT'; W().ZK.Flow.go('product'); await until(function(){ return W().ZK.Flow.state.step === 'product'; });
+    click('[data-type="modular"]'); await until(function(){ return q('[data-product="gallatin"]'); });
+    click('[data-product="gallatin"]'); await until(function(){ return W().ZK.Flow.state.step === 'options'; });
+    function setTiles(){ return Array.prototype.map.call(D().querySelectorAll('[data-key="assembly"]'), function(e){ return (e.checked ? '[x] ' : '') + (e.closest('label') ? e.closest('label').textContent.replace(/\s+/g, ' ').trim() : e.value); }); }
+    var gTiles = setTiles(), gLabel = (q('[data-field="assembly"] .group-label') || {}).textContent || '';
+    var gIncluded = W().ZK.Flow.result();
+    rec('Gallatin options: "Setting the home" offers "Set included" (picked) and "Buyer arranges the set"; no +10% assembly crew choice',
+      gTiles.length === 2 && /^\[x\] Set included/.test(gTiles[0]) && /In the listed price/.test(gTiles[0]) && /^Buyer arranges the set/.test(gTiles[1]) && !/\+10%|assembly crew|Kit only/i.test(gTiles.join(' ')) && /Setting the home/.test(gLabel), { label: gLabel, tiles: gTiles });
+    rec('Gallatin, set included: no assembly charge on the quote, and the proposal lists the set as included',
+      !gIncluded.lines.some(function(l){ return l.key === 'assembly' && l.kind === 'charge'; }) && !gIncluded.quote.assembly && has(W().ZK.Documents.proposal(W().ZK.Flow.docData()), 'Set on your foundation: crane, structural connections and stitch-up'), gIncluded.lines.map(function(l){ return l.key; }));
+    var buyerTile = Array.prototype.filter.call(D().querySelectorAll('[data-key="assembly"]'), function(e){ return e.value === 'buyer'; })[0];
+    buyerTile.checked = true; fire(buyerTile, 'change'); await wait(100);
+    var gBuyer = W().ZK.Flow.result(), gBuyerDoc = W().ZK.Documents.proposal(W().ZK.Flow.docData());
+    rec('Gallatin, buyer arranges the set: same price, and the proposal moves the set to "not included"',
+      gBuyer.contract === gIncluded.contract && gBuyer.quote.buyerSet === true && has(gBuyerDoc, 'Setting the home: crane, connections and stitch-up') && !has(gBuyerDoc, 'Set on your foundation: crane'), { included: gIncluded.contract, buyer: gBuyer.contract });
+
+    // ---- payments on the contract page: the last one is always the rest ----
     await load('../quote.html?open=' + encodeURIComponent(mq.id) + '&step=contract');
-    await until(function(){ return W().ZK && W().ZK.Flow && W().ZK.Flow.state.step === 'contract' && q('#zk-srow-pct-1'); });
-    type(q('#zk-srow-pct-1'), '25'); await wait(50);
-    var off = { disabled: q('[data-create-contract]').disabled, total: q('#zk-sched-total').textContent };
-    type(q('#zk-srow-pct-1'), '30'); await wait(50);
-    rec('Editor: 95% keeps "Create the contract" off and says add 5%; back to 100% turns it on',
-      off.disabled && /95%/.test(off.total) && /Add 5%/.test(off.total) && !q('[data-create-contract]').disabled, off);
-    click('[data-srow-remove="1"]'); await wait(50);
-    rec('Editor: removing the materials payment warns that its clause goes too', /non-refundable materials clause/.test((q('.srow-confirm') || {}).textContent || ''), 'no warning');
-    click('[data-srow-remove-no]');
+    await contractReady();
+    function payAmt(i){ return q('#ce-pays [data-p="amount"][data-i="' + i + '"]'); }
+    var tot0 = CE().total(CE().state().ed), am0 = CE().amounts(CE().state().ed);
+    rec('Contract page: "Contract" on the modular quote opens its saved contract, edits kept; the last payment can\'t be typed in (it\'s the rest)',
+      CE().state().row.id === m.row.id && has(frameText(), 'Lot 12, Sample Ridge, Kanab, UT 84741') && payAmt(am0.length - 1).readOnly && /the rest/.test(q('[data-pinfo="' + (am0.length - 1) + '"]').textContent), { row: CE().state().row.id });
+    type(payAmt(1), '25%'); await wait(50);
+    var am1 = CE().amounts(CE().state().ed);
+    rec('Contract page: payment 2 typed as 25% — the final payment takes up the 5%, and it still adds up to the contract total',
+      am1[1] === Math.round(tot0 * 0.25) && Math.round(am1[4] - am0[4]) === Math.round(am0[1] - am1[1]) && Math.round(sum(am1) * 100) === Math.round(tot0 * 100) && has(frameText(), '$' + am1[1].toLocaleString('en-US')), { before: am0, after: am1, total: tot0 });
+    type(payAmt(0), String(Math.round(tot0 * 2))); await wait(50);
+    var over2 = { hidden: q('#ce-paybad').hidden, text: q('#ce-paybad').textContent };
+    type(payAmt(0), '5%'); type(payAmt(1), '30%'); await wait(50);
+    var am2 = CE().amounts(CE().state().ed);
+    rec('Contract page: payments bigger than the total show "more than the contract total"; back to 5% and 30% clears it and the amounts are the standard ones again',
+      !over2.hidden && /more than the contract total/.test(over2.text) && q('#ce-paybad').hidden && JSON.stringify(am2) === JSON.stringify(am0), { over: over2, after: am2, start: am0 });
+    var hadClause = has(frameText(), 'constitutes reimbursement for materials procured specifically');
+    click('#ce-pays [data-act="pay-del"][data-i="1"]'); await wait(100);
+    var am3 = CE().amounts(CE().state().ed);
+    rec('Contract page: removing the materials payment takes its non-refundable clause off the contract, and the rest still adds up',
+      hadClause && !has(frameText(), 'constitutes reimbursement for materials procured specifically') && am3.length === am0.length - 1 && Math.round(sum(am3) * 100) === Math.round(tot0 * 100), { had: hadClause, after: am3 });
+    await CE().saved();
+    var mcRow = rowsNow().filter(function(r){ return r.id === m.row.id; })[0];
+    rec('Contract page: it saves by itself, and the portal bills from the edited payments (they add up to the contract total)',
+      q('#ce-saved').textContent === 'All changes saved' && mcRow.config.payment_schedule.length === am3.length && Math.round(sum(mcRow.config.payment_schedule.map(function(s){ return s.amount; })) * 100) === Math.round(mcRow.contract_amount * 100) && mcRow.contract_amount === tot0, { saved: q('#ce-saved').textContent, stages: mcRow.config.payment_schedule.length });
 
     // ---- generator bugs ----
     await load('../ZipKit_Contract_Generator.html');
@@ -342,7 +429,7 @@
   var job = SHOT ? (async function(){
       localStorage.removeItem('zk-test-rows'); localStorage.removeItem('zk-test-profile');
       await drive(SHOT); await wait(400);
-      if(AT === 'send'){ var fr = q('#mk-frame'); if(fr) fr.style.height = '1400px'; }
+      if(AT === 'contract'){ var fr = q('#mk-frame'); if(fr) fr.style.height = '1400px'; }
       document.title = 'READY';
     })() : runAll();
   job.catch(function(e){ document.title = 'ERROR'; document.getElementById('report').textContent = 'Could not run: ' + (e && e.stack || e); });

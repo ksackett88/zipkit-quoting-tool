@@ -254,7 +254,7 @@
 
   // Paragraphs under the kit table, word for word, each tied to its row.
   function kitParagraphs(built, home){
-    var h = '', m = numberOf(built, 'materials');
+    var h = '<div data-payparas="1">', m = numberOf(built, 'materials');
     if(m != null){
       h += '<h3 class="sub">Materials Procurement &mdash; non-refundable</h3>';
       h += home
@@ -268,7 +268,7 @@
     h += home
       ? '<p><b>Payment and warranty are independent.</b> Final Payment is not contingent upon the resolution of any outstanding warranty claims or punch list items. Buyer\'s warranty rights under Section 9 are not affected by remitting Final Payment.</p>'
       : '<p><b>Payment and warranty are independent.</b> Final Payment is not contingent upon the resolution of any outstanding warranty claims or punch list items. Buyer\'s warranty rights under Section 9 are not affected by remitting Final Payment. Payment and warranty obligations are independent of one another.</p>';
-    return h;
+    return h + '</div>';
   }
 
   // Modular Section 4: the table, then a paragraph for every row.
@@ -281,8 +281,9 @@
           return '<tr><td style="' + C + '">' + esc(b.name) + '</td><td style="' + C + 'text-align:right;white-space:nowrap;">' + fmt(b.amount) + '</td><td style="' + C + 'font-size:11px;">' + esc(b.when) + '</td></tr>';
         }).join('')
       + '</table>';
+    h += '<div data-payparas="1">';
     built.forEach(function(b){ h += modularParagraph(b); });
-    return h;
+    return h + '</div>';
   }
   function modularParagraph(b){
     var r = b.row, n = b.n, pct = pctText(r.pct), u = b.units;
@@ -303,7 +304,24 @@
     return head(esc(fill(r.title, r, n, 1)) + ': ' + pct + ' of the Purchase Price') + esc(b.when) + '</p>';
   }
 
-  var api = {
+  // The protective wording for one payment, without a due date (the contract
+  // page prints due dates in the payment table only). data-payno / data-payname
+  // are filled in from the payment's place in the list.
+  var NO = '<span data-payno></span>', HEAD = P + '<b><span data-payname></span></b><br>';
+  function clause(role, kind){
+    role = String(role).replace(/-(first|last)$/, '');
+    if(kind === 'modular'){
+      if(role === 'materials') return HEAD + NO + ' constitutes reimbursement for materials procured specifically for Buyer\'s Modular Home. Seller will purchase lumber, structural components, hardware, and all other raw materials required to fabricate Buyer\'s Modular Home to Buyer\'s unique floor plan and specifications. These materials are custom-ordered and cut to specification and cannot be returned to suppliers, resold, or repurposed for another project.</p>'
+        + P + 'Buyer expressly acknowledges and agrees that ' + NO + ' represents actual costs incurred by Seller on Buyer\'s behalf and is therefore non-refundable upon receipt. This payment is not a penalty, earnest money, or speculative deposit — it reflects the direct cost of materials that Seller has procured exclusively for Buyer\'s project. In the event Buyer cancels or defaults after ' + NO + ' has been received, Seller shall retain ' + NO + ' as reimbursement for those actual material costs. This payment is non-refundable except as expressly provided in the Seller default provisions of Section 11.</p>';
+      if(role === 'paint') return HEAD + 'Seller shall not release the Modular Units covered by this payment for shipment until ' + NO + ' is received in full.</p>';
+      if(role === 'final'){ var f = modularParagraph({ row:{ role:'final', pct:0 }, n:0 }); return HEAD + f.slice(f.indexOf('Before Seller\'s crew departs')); }
+      return '';
+    }
+    var box = kitParagraphs([{ row:{ role: role }, n: '@@' }], kind === 'home').replace(/^<div[^>]*>/, '').replace(/<\/div>$/, ''), at = box.lastIndexOf('<p><b>Payment and warranty are independent');
+    return (role === 'always' ? box.slice(at) : box.slice(0, at)).replace(/Payment @@/g, NO);
+  }
+
+  var api = { clause: clause,
     PRESETS: PRESETS, CLAUSE_ROLES: CLAUSE_ROLES,
     contractFor: contractFor, presetsFor: presetsFor, defaultPreset: defaultPreset, preset: preset, presetLabel: presetLabel,
     isKitStyle: isKitStyle, blankRow: blankRow, halves: halves, unitsLabel: unitsLabel,

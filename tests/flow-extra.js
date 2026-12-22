@@ -296,8 +296,8 @@ window.ZK_FLOW_EXTRA = async function(cat, W, h){
     return out;
   }
   var oa = await docChoices({ type:'modular', productId:'yellowstone', miles:250 }, 'CO');
-  rec('Out-of-area modular (CO): Proposal blocked with the ship-to message, Ballpark allowed',
-    oa.warn === areaMsg && !oa.proposal && oa.ballpark && oa.text.indexOf(areaMsg) !== -1, oa);
+  rec('Out-of-area modular (CO): warns, but nothing is blocked (Kelsey 2026-12-22)',
+    oa.warn === areaMsg && oa.proposal && oa.ballpark, oa);
   var ia = await docChoices({ type:'modular', productId:'yellowstone', miles:250 }, 'ID');
   var kc = await docChoices({ type:'shell', productId:'alpine', miles:300 }, 'CO');
   rec('In-area modular (ID) and a kit in CO still offer the Proposal, with no warning',
@@ -310,8 +310,8 @@ window.ZK_FLOW_EXTRA = async function(cat, W, h){
   }
   var cOut = await contractButton({ type:'modular', productId:'yellowstone', miles:250 }, 'CO');
   var cIn = await contractButton({ type:'modular', productId:'yellowstone', miles:250 }, 'ID');
-  rec('Out-of-area modular: "Make the contract" is blocked; in-area it works',
-    cOut.disabled && /only ships to UT, ID, MT and WY/.test(cOut.title) && !cIn.disabled, { cOut: cOut, cIn: cIn });
+  rec('"Write the contract" works in and out of area',
+    !cOut.disabled && !cIn.disabled, { cOut: cOut, cIn: cIn });
 
   // Assembly outside the 7 crew states is blocked; the office can override it
   // under Advanced with a reason (Kelsey 2026-10-20). Steel outside the
