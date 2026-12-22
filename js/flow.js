@@ -45,6 +45,7 @@
       assemblyOverride:false, assemblyOverrideReason:'',
       addons:[], customLines:[], adjustments:{} };
     if(type === 'garage') cfg.garageUse = 'standalone';
+    if(type === 'garage' || type === 'shell'){ cfg.frame = 'wood'; cfg.steelPrice = ''; cfg.steelEngineering = ''; }
     if(type === 'steel'){ cfg.shipRate = cat.type('steel').default_ship_per_mile; cfg.projectName = ''; cfg.buildCost = ''; cfg.engineering = ''; cfg.sqft = ''; cfg.scope = ''; }
     if(type === 'custom'){ cfg.shipRate = cat.type('custom').default_ship_per_mile; cfg.designTier = cat.type('custom').default_design_tier; cfg.projectName = ''; cfg.buildCost = ''; cfg.engineering = ''; cfg.sqft = ''; cfg.scope = ''; cfg.customSchedule = []; }
     return cfg;
@@ -87,6 +88,7 @@
     if(step === 'options' && cfg){
       var u = Number(cfg.units);
       if(cfg.units !== undefined && (!(u >= 1 && u <= 50) || Math.floor(u) !== u)) e.units = 'Enter a whole number from 1 to 50.';
+      if(cfg.frame === 'steel' && !(parseFloat(cfg.steelPrice) > 0)) e.steelPrice = 'Type the steel price. Ask Sven if you don\'t have it.';
       if(cfg.miles !== '' && cfg.miles != null && !(Number(cfg.miles) >= 0)) e.miles = 'Distance can\'t be negative.';
       if(cfg.discountPct !== '' && cfg.discountPct != null){ var d = Number(cfg.discountPct); if(!(d >= 0 && d <= 15) || Math.floor(d) !== d) e.discountPct = 'Use a whole number from 0 to 15.'; }
       if(cfg.shipRate !== undefined && cfg.shipRate !== '' && !(Number(cfg.shipRate) >= 0)) e.shipRate = 'Rate can\'t be negative.';
@@ -172,18 +174,22 @@
   }
 
   function renderProduct(){
-    var types = cat.activeTypes(ENABLED_TYPES);
-    var lead = O.hasProjectStep(state.type) ? 'Enter the numbers from the estimator.' : 'Pick a model. You can change it later.';
+    // Steel isn't its own tab: plans have a Wood / Steel choice on Options, and a
+    // project with no plan has it here (Kelsey 2026-12-22).
+    var types = cat.activeTypes(ENABLED_TYPES).filter(function(t){ return t !== 'steel'; }), tab = state.type === 'steel' ? 'custom' : state.type;
+    var lead = O.hasProjectStep(state.type) ? 'Enter the numbers from the estimator.' : (state.type === 'shell' || state.type === 'garage' ? 'Pick a plan. Wood or steel comes next.' : 'Pick a model. You can change it later.');
     var h = '<h1 class="step-title">What are they buying?</h1><p class="step-lead">' + lead + '</p>';
     if(types.length > 1){
       h += '<div class="toolbar"><div class="type-tabs" role="tablist">' + types.map(function(t){
-        return '<button type="button" class="type-tab' + (t === state.type ? ' on' : '') + '" role="tab" aria-selected="' + (t === state.type) + '" data-type="' + t + '">' + cat.typeLabel(t) + '</button>';
+        return '<button type="button" class="type-tab' + (t === tab ? ' on' : '') + '" role="tab" aria-selected="' + (t === tab) + '" data-type="' + t + '">' + cat.typeLabel(t) + '</button>';
       }).join('') + '</div></div>';
     }
     h += '<div class="notice bad" id="zk-product-error" hidden></div>';
     if(O.hasProjectStep(state.type)){
       var ctx = optionCtx();
-      h += '<div class="card freeform">' + O.renderProject(ctx) + '</div>'
+      h += '<div class="card freeform"><div class="field" style="margin-bottom:16px"><span class="group-label">Wood or steel?</span><div class="choices">'
+        + [['custom', 'Wood'], ['steel', 'Steel']].map(function(x){ return '<button type="button" class="choice' + (state.type === x[0] ? ' on' : '') + '" data-type="' + x[0] + '" aria-pressed="' + (state.type === x[0]) + '"><span class="c-title">' + x[1] + '</span></button>'; }).join('') + '</div></div>'
+        + O.renderProject(ctx) + '</div>'
         + '<div class="actions"><button type="button" class="btn quiet" data-goto="customer">Back</button><div class="right"><button type="button" class="btn primary" data-next="options">Next: options</button></div></div>';
       return h;
     }
@@ -225,16 +231,17 @@
   // (Kelsey, 2026-10-20). Outside them the rep sees a warning; nothing is
   // blocked (Kelsey 2026-12-22, was a block).
   function outOfArea(){
-    if(!state.cfg) return false;
+    if(!state.cfg || state.cfg.frame === 'steel') return false;      // steel sells everywhere
     var t = cat.type(state.cfg.type), st = state.customer.state;
     return !!(t.service_states && st && t.service_states.indexOf(st) === -1);
   }
   function serviceAreaText(){
     var t = cat.type(state.cfg.type), list = t.service_states.join(', ').replace(/, (\w+)$/, ' and $1');
     if(state.cfg.type === 'modular') return 'Complete modular only ships to ' + list + '. Quote this as a panelized kit instead.';
-    return 'Wood kits only ship to ' + list + '. Quote a steel kit instead.';
+    return 'Wood kits only ship to ' + list + '. Switch it to steel instead.';
   }
-  function serviceAreaWarning(){
+  function serviceAreaWarning(){ return '<div id="zk-area-box">' + serviceAreaHTML() + '</div>'; }
+  function serviceAreaHTML(){
     if(!outOfArea()) return '';
     return '<div class="notice warn" id="zk-area-warning"><b>' + esc(serviceAreaText()) + '</b></div>';
   }
@@ -247,7 +254,7 @@
     var actx = optionCtx(), rule = O.assemblyRule(actx);
     if(rule.ok) return '';
     if(state.cfg.assembly === 'add' && O.assemblyAllowed(actx)) return '<div class="notice info"><b>Assembly override:</b> ' + esc(rule.text) + ' Reason: ' + esc(state.cfg.assemblyOverrideReason) + '</div>';
-    return '<div class="notice warn"><b>' + esc(rule.text) + '</b> ' + (rule.overridable ? '"Add our assembly crew" needs the office\'s OK (the override is under Advanced).' : 'Quote it as DIY: "Kit only (price as listed)".') + '</div>';
+    return '<div class="notice warn"><b>' + esc(rule.text) + '</b> ' + (rule.overridable ? '"Add our assembly crew" needs Sven\'s OK (the override is under Advanced).' : 'Quote it as DIY: "Kit only (price as listed)".') + '</div>';
   }
   function assemblyWarning(){ return '<div id="zk-assembly-warning">' + assemblyWarningHTML() + '</div>'; }
 
@@ -277,11 +284,13 @@
       return '<tr><td>' + esc(l.label) + (l.adjusted ? '<span class="flag">Adjusted</span>' : '') + (l.sub ? '<span class="sub">' + esc(l.sub) + '</span>' : '') + '</td>' + amt + '</tr>';
     }).join('') + '</tbody></table>';
   }
+  // Steel picked, no price typed yet: never show a total that's missing the kit.
+  function needsSteelPrice(){ return !!(state.cfg && state.cfg.frame === 'steel' && !(parseFloat(state.cfg.steelPrice) > 0)); }
   function summaryHTML(r){
     if(!r) return '<h3>Quote</h3><div class="help">Pick a model to see the price.</div>';
     var q = r.quote;
     var h = '<h3>Quote</h3><div class="s-model">' + esc(q.model) + (q.units > 1 ? ' × ' + q.units : '') + '</div>' + linesHTML(r);
-    h += '<div class="total-row"><span class="t-label">Total</span><span class="t-value">' + fmt(r.total) + '</span></div>';
+    h += '<div class="total-row"><span class="t-label">Total</span><span class="t-value">' + (needsSteelPrice() ? 'Add steel price' : fmt(r.total)) + '</span></div>';
     if(r.perUnitText) h += '<div class="per-unit">' + esc(r.perUnitText) + '</div>';
     if(q.assembly && q.assembly.mode === 'added') h += '<div class="help">Includes ' + fmt(q.assembly.amount) + ' site assembly, billed on a separate assembly contract.</div>';
     if(r.promoCredit > 0) h += '<div class="help">Promo: ' + fmt(r.promoCredit) + ' design-retainer credit comes off engineering. Proposal total ' + fmt(r.displayedTotal) + '.</div>';
@@ -445,6 +454,7 @@
       ct.windowText = (up ? up.label : z.standard_windows) + ' windows';
     }
     ct.buyerSet = !!r.quote.buyerSet;
+    ct.steel = r.quote.frame === 'steel' || state.cfg.type === 'steel';
     ct.scopeText = r.quote.customScope || [];
     busy(true);
     saveNow().then(function(row){
@@ -548,7 +558,8 @@
     // click or keystroke in progress is never lost.
     var r = currentResult();
     var s = $('#zk-summary'); if(s) s.innerHTML = summaryHTML(r);
-    var bt = $('#zk-bar-total'); if(bt) bt.innerHTML = r ? 'Total <b>' + fmt(r.total) + '</b>' : '';
+    var bt = $('#zk-bar-total'); if(bt) bt.innerHTML = r ? 'Total <b>' + (needsSteelPrice() ? 'add steel price' : fmt(r.total)) + '</b>' : '';
+    var ab = $('#zk-area-box'); if(ab) ab.innerHTML = serviceAreaHTML();
     var aw = $('#zk-assembly-warning'); if(aw) aw.innerHTML = assemblyWarningHTML();
     var f = $('#zk-options-form'); if(f && state.cfg) O.patchOptions(optionCtx(), f);
     showErrors(state.step);
@@ -591,7 +602,7 @@
       // Keep what the rep already chose where it still applies.
       var old = state.cfg, cfg = defaultCfg(p.type, id);
       if(old && old.type === p.type){
-        ['units','miles','snow','assembly','assemblyOverride','assemblyOverrideReason','discountPct','dryin','designPaid','engineeringPaid','mirroredEngineering','promo','customLines','garageUse'].forEach(function(k){ if(old[k] !== undefined) cfg[k] = old[k]; });
+        ['units','miles','snow','assembly','assemblyOverride','assemblyOverrideReason','discountPct','dryin','designPaid','engineeringPaid','mirroredEngineering','promo','customLines','garageUse','frame'].forEach(function(k){ if(old[k] !== undefined) cfg[k] = old[k]; });
       }
       state.cfg = cfg;
       state.ui.adjustOpen = false;
@@ -707,7 +718,13 @@
     if(t.hasAttribute('data-product')) return chooseProduct(t.getAttribute('data-product'));
     if(t.hasAttribute('data-type')){
       var ty = t.getAttribute('data-type');
-      if(ty !== state.type){ state.type = ty; state.search = ''; state.cfg = O.hasProjectStep(ty) ? defaultCfg(ty) : (state.cfg && state.cfg.type === ty ? state.cfg : null); }
+      if(ty !== state.type){
+        var was = state.cfg, flip = O.hasProjectStep(ty) && O.hasProjectStep(state.type);
+        state.type = ty; state.search = '';
+        state.cfg = O.hasProjectStep(ty) ? defaultCfg(ty) : (state.cfg && state.cfg.type === ty ? state.cfg : null);
+        // Wood to steel on the same project keeps what was typed.
+        if(flip && was) ['projectName','buildCost','engineering','sqft','scope','miles','customLines','designPaid','engineeringPaid','assembly'].forEach(function(k){ if(was[k] !== undefined) state.cfg[k] = was[k]; });
+      }
       render(); return;
     }
     if(t.hasAttribute('data-step')){
@@ -806,7 +823,7 @@
         if(state.step === 'review') render();
       });
     }).catch(function(e){
-      $('#zk-main').innerHTML = '<div class="notice bad"><b>The quote tool couldn\'t load its price list.</b> Check your connection and reload the page. If it keeps happening, tell the office.</div>';
+      $('#zk-main').innerHTML = '<div class="notice bad"><b>The quote tool couldn\'t load its price list.</b> Check your connection and reload the page. If it keeps happening, tell Kelsey.</div>';
       console.error(e);
     });
   }
@@ -867,7 +884,7 @@
       if(wantContract && r && !state.saved.readOnly && !state.saved.hasInvoices) writeContract();
     }).catch(function(e){
       console.error(e);
-      state.ui.loadNote = { bad: true, html: '<b>That saved quote couldn\'t be opened.</b> ' + esc((e && e.message) || '') + ' Start a new one, or ask the office.' };
+      state.ui.loadNote = { bad: true, html: '<b>That saved quote couldn\'t be opened.</b> ' + esc((e && e.message) || '') + ' Start a new one, or ask Kelsey.' };
       render();
     });
   }

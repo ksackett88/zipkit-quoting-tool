@@ -80,6 +80,11 @@
     });
     return d;
   }
+  // A steel home's contract never says we're buying lumber for it.
+  function steelWords(d, el){
+    var w = d.createTreeWalker(el, 4), n;
+    while((n = w.nextNode())) if(/lumber/i.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(/\blumber\b/g, 'light-gauge steel').replace(/\bLumber\b/g, 'Light-gauge steel');
+  }
   function placeFields(d){
     var w = d.createTreeWalker(d.body, 4), n, nodes = [];
     while((n = w.nextNode())) if(n.nodeValue.indexOf('\u27e6') !== -1) nodes.push(n);
@@ -120,10 +125,10 @@
     if(Math.abs(diff) >= 0.01) lines.push({ id: uid(), label: 'Price adjustment', amount: diff, note: '' });
     return lines;
   }
-  function firstPayments(mode, c){
+  function firstPayments(mode, c, seedSteel){
     return root.zkSchedule(mode, c).map(function(b){
       var r = b.row, p = { id: uid(), key: root.ZK.Schedule.stageKey(b), role: r.role + (r.half ? '-' + r.half : ''), name: b.title,
-        when: b.when.replace(/^[\d.]+% of the contract remainder\.\s*/, '').replace(/^[\d.]+% plus any/, 'The balance plus any').replace(/until Payment \d+ is received/, 'until this payment is received') };
+        when: (seedSteel ? b.when.replace(/\blumber\b/g, 'light-gauge steel') : b.when).replace(/^[\d.]+% of the contract remainder\.\s*/, '').replace(/^[\d.]+% plus any/, 'The balance plus any').replace(/until Payment \d+ is received/, 'until this payment is received') };
       if(r.fixed){ p.amt = b.paid ? b.was : b.amount; if(b.paid) p.paid = true; } else p.pct = Number(r.pct) || 0;
       return p;
     });
@@ -134,9 +139,10 @@
     f.model = mode === 'custom' ? c.name : c.m[0]; f.sqft = String(mode === 'custom' ? (c.sqft || '') : c.m[mode === 'shell' ? 1 : 2]);
     if(!f.project) f.project = f.model + ' project';
     var d = parse(draft(mode, f, 'main')), want = seed.total != null ? seed.total : (mode === 'modular' ? c.total : c.contract);
+    if(seed.steel){ steelWords(d, d.body); if(mode === 'shell') f.model += ' (steel)'; }
     placeFields(d); tagTables(d); tagTotals(d, mode === 'modular' ? c.total : c.contract);
-    var ed = { v:1, mode: mode, fields: f, lines: seed.lines && seed.lines.length ? balance(seed.lines.map(function(l){ return Object.assign({ id: uid() }, l); }), want) : linesFromDoc(d, want),
-      payments: firstPayments(mode, c), payTouched: false, html: {} };
+    var ed = { v:1, mode: mode, steel: seed.steel || undefined, fields: f, lines: seed.lines && seed.lines.length ? balance(seed.lines.map(function(l){ return Object.assign({ id: uid() }, l); }), want) : linesFromDoc(d, want),
+      payments: firstPayments(mode, c, seed.steel), payTouched: false, html: {} };
     paint(d, ed);
     ed.html.main = pack(d);
     if(assembly){ var s = parse(draft(mode, f, 'setServices')); placeFields(s); paint(s, ed); ed.html.setServices = pack(s); }
@@ -184,7 +190,7 @@
         if(c) h += '<div data-pay="' + p.id + '">' + c + '</div>';
       });
       h += isMod ? '' : root.ZK.Schedule.clause('always', ed.mode === 'custom' ? 'home' : 'kit');
-      box.innerHTML = h; box.setAttribute('data-payparas', 'linked');
+      box.innerHTML = h; if(ed.steel) steelWords(d, box); box.setAttribute('data-payparas', 'linked');
     }
     each(box.querySelectorAll('[data-pay]'), function(el){
       var i = ed.payments.map(function(p){ return p.id; }).indexOf(el.getAttribute('data-pay'));

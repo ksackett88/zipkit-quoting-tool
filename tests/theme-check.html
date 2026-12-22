@@ -62,7 +62,7 @@
     ['Product step (search)', function(W){ setVal(W, 'input[type=search]', 'al'); }],
     ['Options step', function(W){ setVal(W, 'input[type=search]', ''); W.document.querySelector('[data-product="alpine"]').click(); }],
     ['Options with More open', function(W){ var d = W.document.querySelector('details'); if(d) d.open = true; }],
-    ['Steel project step', function(W){ flow(W).go('product'); W.document.querySelector('[data-type="steel"]').click(); }],
+    ['Steel project step', function(W){ flow(W).go('product'); W.document.querySelector('[data-type="custom"]').click(); W.document.querySelector('[data-type="steel"]').click(); }],
     ['Review step', function(W){ W.document.querySelector('[data-type="shell"]').click(); W.document.querySelector('[data-product="alpine"]').click(); flow(W).go('review'); }],
     ['Create document box', function(W){ W.document.querySelector('[data-doc="1"]').click(); }],
     ['Ballpark range', function(W){ W.document.querySelector('[data-doc-kind="ballpark-open"]').click(); }]

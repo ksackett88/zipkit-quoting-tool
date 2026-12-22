@@ -5,7 +5,7 @@
   // Product types the new tool offers, in the order reps see them.
   // A type appears only once it's listed here (types are switched on one at a time).
   var TYPE_ORDER = ['shell', 'modular', 'steel', 'garage', 'hangar', 'custom'];
-  var TYPE_LABELS = { shell: 'Panelized kits', modular: 'Modular', steel: 'Steel kit', garage: 'Garages', hangar: 'Hangars', custom: 'Custom home' };
+  var TYPE_LABELS = { shell: 'Panelized kits', modular: 'Modular', steel: 'Steel kit', garage: 'Garages', hangar: 'Hangars', custom: 'Custom project' };
 
   function Catalog(data){ this.data = data; }
 

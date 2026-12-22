@@ -35,7 +35,13 @@
   };
   var KIND_PHOTO = { 'Custom Home': 'photos/customhome.jpg', 'Steel Frame': 'photos/steelhouse.jpg' };
 
+  // A plan in steel: say so first, and never call it 2×6.
   function scopeFor(q){
+    var s = baseScope(q);
+    if(q.frame === 'steel') s.included = ['Light-gauge steel framing'].concat(s.included.map(function(t){ return t.replace('2×6 ', ''); }));
+    return s;
+  }
+  function baseScope(q){
     if(q.kind === 'Custom Home' || q.kind === 'Steel Frame'){
       var line = q.kind === 'Steel Frame'
         ? 'Light-gauge steel frame package per design specifications'
@@ -86,6 +92,7 @@
     var buildingType = q.kind + (isModular ? ' (factory-built, delivered move-in ready)'
       : q.kind === 'Steel Frame' ? ' (light-gauge steel frame package)'
       : q.kind === 'Custom Home' ? ' (custom-designed panelized home)'
+      : q.frame === 'steel' ? ' (light-gauge steel, pre-framed panelized ' + (q.kind === 'Garage' ? 'garage' : 'shell kit') + ')'
       : ' (pre-framed panelized ' + (q.kind === 'Shell Kit' ? 'shell kit' : q.kind === 'Garage' ? 'garage' : q.kind === 'Hangar' ? 'hangar' : 'kit') + ')');
     var scope = scopeFor(q).included;
     var scopeCapped = scope.length > 8 ? scope.slice(0, 8) : scope;

@@ -6,6 +6,8 @@ B='http://localhost:8765/'
 CASES={'kit':dict(t='shell',p='kolob',st='ID',o={'miles':'340','windows':'andersen_100','snow':'tier1'}),
 'gallatin':dict(t='modular',p='gallatin',st='UT',o={'miles':'100','windows':'andersen_100_series'}),
 'multi':dict(t='modular',p='gallatin',st='CO',u=5,o={'miles':'300'}),
+'bridger_steel':dict(t='shell',p='bridger',st='TX',o={'frame':'steel','steelPrice':'98000','miles':'900'}),
+'garage_steel':dict(t='garage',p='garage-2-car',st='UT',o={'frame':'steel','steelPrice':'31000','miles':'60'}),
 'garage':dict(t='garage',p='garage-3-car',st='UT',o={'miles':'60'}),
 'steel':dict(t='steel',st='TX',proj=dict(projectName='Shop',buildCost='148500',engineering='5200',sqft='2400'),o={'miles':'900','scope':'Red iron stairs & rails'}),
 'custom':dict(t='custom',st='UT',proj=dict(projectName='The Della',buildCost='300000',engineering='9000',sqft='1800'),o={}),
@@ -26,6 +28,7 @@ with sync_playwright() as pw:
         g.goto(B+'quote.html'); g.wait_for_selector('[data-cust=name]'); g.wait_for_timeout(500)
         g.fill('[data-cust=name]','Pat <b>Buyer</b>'); g.fill('[data-cust=city]','Town'); g.locator('[data-cust=state]').select_option(c['st'])
         g.click('[data-next=product]')
+        if c['t']=='steel': g.click('[data-type=custom]')
         if c['t']!='shell': g.click(f"[data-type={c['t']}]")
         if 'proj' in c:
             for k,v in c['proj'].items(): g.fill(f'[data-key={k}]',v)
@@ -55,6 +58,9 @@ with sync_playwright() as pw:
             d=doc(); ok(n('Andersen prints, Cascade gone'),'Andersen' in d and 'Cascade' not in d); 
         if key in('gallatin','multi'):
             ok(n('set is included, no +10% crew charge'),'Crane set onto the foundation X' in doc() and not E("ZK.ContractEditor.state().ed.lines.some(l=>/assembly/i.test(l.label))"))
+        if 'steel' in key:
+            d0=doc(); ok(n('steel contract: says steel, no lumber'),'steel' in d0.lower() and 'lumber' not in d0.lower())
+            if key!='steel': ok(n('typed steel price is the kit price'),(98000 if 'bridger' in key else 31000) in E("ZK.ContractEditor.state().ed.lines.map(l=>l.amount)") and '(steel)' in d0)
         if key=='steel': ok(n('scope from quote prints'),'Red iron stairs & rails' in doc())
         ok(n('no raw tokens'),'\u27e6' not in doc() and '{{' not in doc() and '@@' not in doc())
 
@@ -69,6 +75,7 @@ with sync_playwright() as pw:
         g.locator('[data-p=name]').nth(1).fill('Roof On'); g.locator('[data-p=when]').nth(1).fill('Due when the roof is on.')
         s=E("ZK.ContractEditor.amounts(ZK.ContractEditor.state().ed)"); d=doc()
         ok(n('payments add up'),abs(sum(s)-tot())<0.01 and s[0]==10000,str(s)); ok(n('payment edits print'),'Roof On' in d and 'Due when the roof is on.' in d and '$10,000' in d)
+        if 'steel' in key: ok(n('still no lumber after payment edits'),'lumber' not in d.lower())
         ok(n('no stale due wording'),'Due upon completion of framing' not in d and 'Within ten (10) calendar days of Seller' not in d.split('Due when the roof is on.')[-1][:60] and '45% / 45%' not in d)
         g.click('[data-act=pay-add]'); g.keyboard.type('Extra step'); g.locator('[data-act=pay-del]').nth(0).click()
         s=E("ZK.ContractEditor.amounts(ZK.ContractEditor.state().ed)"); ok(n('add/remove payment still adds up'),abs(sum(s)-tot())<0.01 and 'Extra step' in doc(),str(s))

@@ -546,7 +546,7 @@
   <footer>ZipKit Homes &amp; Mountain Valley Prefab · Contract Generator · Version 4.1 · 2026 · "Already paid" checkboxes for design / engineering on shell + custom (PAID line on contract, stage removed from payment schedule) · Always have a contract approved by Sven before it goes to a customer.</footer>
 </div>
 
-<script src="js/contract-editor.js?v=2"></script>
+<script src="js/contract-editor.js?v=3"></script>
 <script src="js/schedule.js?v=16"></script>
 <script>
 var ZIPKIT_LOGO = imageUrl('zk-logo.png');
@@ -3491,11 +3491,16 @@ async function zkMakeFromQuote(quoteId, over){
     if(mode === 'modular' && ct.buyerSet) MODULAR_SCOPE_STD.forEach(function(s, i){ if(/^(Crane set|Double sill|All structural connections|On-site stitch-up)/.test(s.t)) document.querySelector('.scopeselm[data-mscope="' + i + '"]').value = 'buyer'; });
     if(mode === 'custom'){ document.getElementById('cu-scope-custom').innerHTML = '';
       (ct.scopeText || []).forEach(function(t){ addCuScopeCustom(); document.querySelector('#cu-scope-custom .scoperow:last-child [data-cusccust="t"]').value = zkEscHTML(t); }); }
+    if(mode === 'shell') document.getElementById('c-scope-custom').innerHTML = '';
+    if(ct.steel && mode !== 'modular'){
+      (mode === 'shell' ? addScopeCustom : addCuScopeCustom)();
+      document.querySelector(mode === 'shell' ? '#c-scope-custom .scoperow:last-child [data-sccust="t"]' : '#cu-scope-custom .scoperow:last-child [data-cusccust="t"]').value = 'Light-gauge steel framing';
+    }
     window.ZK_CONTRACT_ROW = done ? null : prev;
     var data = zkContractRowData();
     if(!data) throw new Error('The quote is missing its model or price.');
     var assembly = !!(q.quote_data && q.quote_data.assembly && q.quote_data.assembly.mode === 'added');
-    var ed = ZK.ContractEditor.build(mode, { lines: ct.lines, total: ct.total }, assembly);
+    var ed = ZK.ContractEditor.build(mode, { lines: ct.lines, total: ct.total, steel: !!ct.steel }, assembly);
     if(ct.buyerSet && mode === 'modular') ed.note = 'The buyer is arranging the set. The scope list says so, but the legal sections still say our crew sets the home. Click those lines and change them before you send this.';
     data.config.from_quote = quoteId; data.config.editor = ed; data.config.payment_schedule = ZK.ContractEditor.stages(ed);
     data.total = data.contract_amount = ZK.ContractEditor.total(ed);

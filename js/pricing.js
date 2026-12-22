@@ -16,6 +16,7 @@
      type            'shell' | 'modular' | 'garage' | 'hangar' | 'steel' | 'custom'
      productId       catalog product id (shell / modular / garage / hangar)
      units, miles, discountPct
+     frame, steelPrice, steelEngineering   'wood' | 'steel' (shell / garage): steel uses the typed price, never the wood one
      snow            'standard' | 'tier1' | 'tier2'
      windows         window package id (shell) or upgrade id (modular); null = none
      addons          [addon id, …]                       (modular)
@@ -89,7 +90,9 @@
     var units = Math.max(1, int(cfg.units) || 1);
     var miles = nonNeg(cfg.miles);
     var disc = Math.min(T.max_discount_pct, Math.max(0, int(cfg.discountPct)));  // old slider: 0–15, whole numbers
-    var shell = z.shell_kit, eng = z.engineering, rate = z.ship_per_mile;
+    var steel = cfg.frame === 'steel';
+    var shell = steel ? nonNeg(cfg.steelPrice) : z.shell_kit, rate = z.ship_per_mile;
+    var eng = steel && String(cfg.steelEngineering == null ? '' : cfg.steelEngineering).trim() !== '' ? nonNeg(cfg.steelEngineering) : z.engineering;
     var snow = cfg.snow === 'tier1' ? z.snow.tier1 : (cfg.snow === 'tier2' ? z.snow.tier2 : 0);
     var hasWin = !!(cfg.windows && z.windows[cfg.windows] != null);
     var stdWin = hasWin ? z.windows[cfg.windows] : 0;
@@ -109,7 +112,7 @@
     var dryin = !!cfg.dryin;
     var lines = [];
 
-    lines.push(charge('base', 'Panelized shell kit', shell * units, (units > 1 ? fmt(shell) + ' × ' + units + ' units' : 'pre-framed panel shell') + (dryin ? ' · incl. dry-in' : '')));
+    lines.push(charge('base', steel ? 'Steel framed kit' : 'Panelized shell kit', shell * units, (units > 1 ? fmt(shell) + ' × ' + units + ' units' : steel ? 'light-gauge steel framing' : 'pre-framed panel shell') + (dryin ? ' · incl. dry-in' : '')));
     if(disc > 0) lines.push(credit('discount', 'Multi-unit discount', discPer * units, disc + '% off shell kits'));
     if(designPaid) lines.push(note('design', 'Architectural design', 'PAID', 'already received · was ' + fmt(effectiveDesign) + (dIsOverride ? ' (custom amount)' : '')));
     else if(effectiveDesign > 0) lines.push(charge('design', 'Architectural design', effectiveDesign, dIsOverride ? 'full conceptual drawings · custom amount (standard ' + fmt(std) + ')' : 'full conceptual drawings', { adjusted: dIsOverride }));
@@ -142,7 +145,7 @@
     var total = (shell - discPer) * units + designAmt + engAmt + snow * units + win * units + shipPer * units + customTotal + asm.displayAdj;
     var contract = (shell - discPer) * units + snow * units + win * units + shipPer * units + customTotal + asm.contractAdj;
     return finish(cfg, p, lines, {
-      kind: 'Shell Kit', model: p.name, units: units,
+      kind: 'Shell Kit', model: p.name + (steel ? ' (steel)' : ''), units: units, frame: steel ? 'steel' : undefined,
       design: effectiveDesign, engineering: totalEng,
       designPaid: designPaid, engineeringPaid: engPaid,
       contract: contract, total: total, company: 'zipkit',
@@ -220,7 +223,8 @@
   // ---------------------------------------------------------------- garage
   function priceGarage(cat, cfg){
     var T = cat.product_types.garage;
-    var p = findProduct(cat, cfg), kit = p.pricing.zipkit.shell_kit;
+    var steel = cfg.frame === 'steel';
+    var p = findProduct(cat, cfg), kit = steel ? nonNeg(cfg.steelPrice) : p.pricing.zipkit.shell_kit;
     var units = Math.max(1, int(cfg.units) || 1);
     var bundled = cfg.garageUse === 'bundled';
     var stdDesign = bundled ? T.design_fee.bundled : T.design_fee.standalone;
@@ -238,7 +242,7 @@
     var designPaid = !!cfg.designPaid;
     var dryin = !!cfg.dryin;
     var lines = [];
-    lines.push(charge('base', 'Garage shell kit', kit * units, (units > 1 ? fmt(kit) + ' × ' + units + ' units' : 'pre-framed 2×6 panel shell') + (dryin ? ' · incl. dry-in' : '')));
+    lines.push(charge('base', steel ? 'Steel framed garage kit' : 'Garage shell kit', kit * units, (units > 1 ? fmt(kit) + ' × ' + units + ' units' : steel ? 'light-gauge steel framing' : 'pre-framed 2×6 panel shell') + (dryin ? ' · incl. dry-in' : '')));
     if(designPaid) lines.push(note('design', 'Design & engineering', 'PAID', 'already received · was ' + fmt(design) + (dIsOverride ? ' (custom amount)' : '')));
     else if(design > 0) lines.push(charge('design', 'Design & engineering', design, 'full conceptual drawings + submittal docs · ' + (dIsOverride ? 'custom amount (standard ' + fmt(stdDesign) + ')' : (bundled ? 'bundled with a home' : 'standalone')), { adjusted: dIsOverride }));
     else lines.push(note('design', 'Design & engineering', 'WAIVED', 'fee waived for this customer'));
@@ -257,7 +261,7 @@
     var designAmt = designPaid ? 0 : design;
     var total = kit * units + designAmt + shipPer * units + customTotal + asm.displayAdj;
     return finish(cfg, p, lines, {
-      kind: 'Garage', model: p.name + ' garage', units: units,
+      kind: 'Garage', model: p.name + ' garage' + (steel ? ' (steel)' : ''), units: units, frame: steel ? 'steel' : undefined,
       design: design, engineering: 0,
       designPaid: designPaid, engineeringPaid: false,
       contract: kit * units + shipPer * units + customTotal + asm.contractAdj, total: total,
